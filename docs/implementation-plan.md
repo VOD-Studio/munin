@@ -14,7 +14,7 @@ Munin 接收 ArkClash 用户主动启用的崩溃诊断报告，按故障原因�
 | SQLx | 0.9.1 | PostgreSQL 连接池、SQL 与迁移 |
 | PostgreSQL | **19.0**，开发与 CI 用 `postgres:19.0` | 报告、聚合和符号化任务 |
 
-Rust 以已可用的稳定版 1.100.1 起步，固定编译工具链并提交 `Cargo.lock`。SQLx 启用 PostgreSQL、Tokio、Rustls、迁移和 UUID、时间、JSON 类型支持。生产镜像记录具体补丁版本及摘要，开发与 CI 使用同一 PostgreSQL 补丁版本。 [Axum 0.8.9](https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.9) · [Tokio 1.54.1](https://docs.rs/crate/tokio/1.54.1) · [tower-http 0.7.1](https://docs.rs/crate/tower-http/0.7.1) · [SQLx 0.9.1](https://docs.rs/crate/sqlx/0.9.1) · [PostgreSQL 官方容器镜像](https://hub.docker.com/_/postgres)
+Rust 使用稳定通道，`Cargo.toml` 声明最低版本 1.100.1，依赖通过 `Cargo.lock` 锁定。SQLx 启用 PostgreSQL、Tokio、Rustls、迁移和 UUID、时间、JSON 类型支持。生产镜像记录具体补丁版本及摘要，开发与 CI 使用同一 PostgreSQL 补丁版本。 [Axum 0.8.9](https://github.com/tokio-rs/axum/releases/tag/axum-v0.8.9) · [Tokio 1.54.1](https://docs.rs/crate/tokio/1.54.1) · [tower-http 0.7.1](https://docs.rs/crate/tower-http/0.7.1) · [SQLx 0.9.1](https://docs.rs/crate/sqlx/0.9.1) · [PostgreSQL 官方容器镜像](https://hub.docker.com/_/postgres)
 
 ## 步骤 1 建立服务与开发环境
 

@@ -1,15 +1,24 @@
 mod api;
 mod config;
 mod db;
+mod report;
 
 use std::{env, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use tokio::{net::TcpListener, sync::watch};
+use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt().with_target(false).init();
+    tracing_subscriber::registry()
+        .with(
+            Targets::new()
+                .with_target("munin", tracing::Level::INFO)
+                .with_target("tower_http", tracing::Level::INFO),
+        )
+        .with(tracing_subscriber::fmt::layer().with_target(false))
+        .init();
 
     let mut args = env::args_os().skip(1);
     let command = args.next();
@@ -42,7 +51,8 @@ async fn serve() -> Result<()> {
     let (shutdown, stopped) = watch::channel(false);
     let servers = async {
         tokio::try_join!(
-            axum::serve(public, api::public()).with_graceful_shutdown(wait(stopped.clone())),
+            axum::serve(public, api::public(pool.clone()))
+                .with_graceful_shutdown(wait(stopped.clone())),
             axum::serve(internal, api::internal(pool)).with_graceful_shutdown(wait(stopped)),
         )
     };

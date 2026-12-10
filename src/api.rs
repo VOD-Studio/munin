@@ -1,18 +1,28 @@
+mod reports;
+
 use std::time::Duration;
 
 use axum::{
     Router,
     extract::{MatchedPath, State},
     http::{Request, StatusCode},
-    routing::get,
+    routing::{get, post},
 };
 use sqlx::PgPool;
 use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
 
 use crate::db;
 
-pub fn public() -> Router {
-    http_layers(Router::new().route("/livez", get(livez)))
+pub fn public(pool: PgPool) -> Router {
+    let ingestion = Router::new()
+        .route("/v1/projects/{project}/reports", post(reports::ingest))
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024));
+    http_layers(
+        Router::new()
+            .route("/livez", get(livez))
+            .merge(ingestion)
+            .with_state(reports::IngestState::new(pool)),
+    )
 }
 
 pub fn internal(pool: PgPool) -> Router {

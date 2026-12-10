@@ -24,3 +24,30 @@ curl -f -i http://127.0.0.1:8081/readyz
 ```
 
 `/livez` 返回 `200` 时 HTTP 进程可用。`/readyz` 返回 `204` 时 PostgreSQL 可用且已应用匹配的迁移。修改本地数据库端口时，同步调整 `MUNIN_DB_PORT` 和 `DATABASE_URL`。
+
+## 试发一份崩溃报告
+
+以下命令会生成一条模拟报告，再用相同 ID 和内容发送第二次。两次分别返回 `201 accepted` 和 `200 duplicate`。
+
+```sh
+event_id=$(cat /proc/sys/kernel/random/uuid)
+occurred_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+report=$(cat <<EOF
+{
+  "schema_version": 1,
+  "event_id": "$event_id",
+  "occurred_at": "$occurred_at",
+  "kind": "native_crash",
+  "source": "hiappevent",
+  "process": "vpn",
+  "build": {"app_version": "0.7.0", "abi": "arm64-v8a", "os_api": 26},
+  "signal": {"number": 6, "code": -6},
+  "frames": [{"type": "native", "module": "libclash.so", "relative_pc": "0x12f0"}]
+}
+EOF
+)
+for attempt in 1 2; do
+  curl -i http://127.0.0.1:8080/v1/projects/arkclash/reports \
+    -H 'Content-Type: application/json' --data "$report"
+done
+```
