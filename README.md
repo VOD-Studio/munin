@@ -27,6 +27,20 @@ curl -f -i http://127.0.0.1:8081/readyz
 
 `/livez` 返回 `200` 时 HTTP 进程可用。`/readyz` 返回 `204` 时 PostgreSQL 可用且已应用匹配的迁移。修改本地数据库端口时，同步调整 `MUNIN_DB_PORT` 和 `DATABASE_URL`。
 
+## 生产镜像
+
+部署环境提供 `DATABASE_URL`，地址须能从容器访问。数据库使用 PostgreSQL 19.0，跨主机连接使用 `sslmode=verify-full` 校验证书。以下示例将端口发布到宿主机回环地址，供同机的反向代理和探针使用。
+
+```sh
+docker build -t munin:local . &&
+docker run --rm --read-only --env DATABASE_URL munin:local migrate &&
+docker run -d --name munin --restart unless-stopped --stop-timeout 15 --read-only \
+  --env DATABASE_URL --env MUNIN_INTERNAL_BIND=0.0.0.0:8081 \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 munin:local
+```
+
+正式部署按摘要固定应用和数据库镜像。迁移成功后启动服务并验证 `/livez` 和 `/readyz`，公网 HTTPS 代理只转发 `8080`。镜像默认将 `8081` 绑定在容器回环地址，容器外的探针可按示例覆盖监听地址，通过受控网络访问。
+
 ## 试发一份崩溃报告
 
 以下命令会生成一条模拟报告，再用相同 ID 和内容发送第二次。两次分别返回 `201 accepted` 和 `200 duplicate`。
