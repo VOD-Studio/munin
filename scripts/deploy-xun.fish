@@ -70,8 +70,15 @@ set -l bundle (mktemp -d -t munin-deploy.XXXXXXXX); or exit 1
 function remove_local_bundle --on-event fish_exit --inherit-variable bundle
     rm -r -- "$bundle"
 end
-set -l image_id (docker image inspect --format '{{.Id}}' "$image"); or exit 1
-docker image save --output "$bundle/image.tar" "$image"; or exit 1
+docker image save --platform linux/amd64 --output "$bundle/image.tar" "$image"; or exit 1
+# Podman identifies the imported image by its config digest.
+set -l image_id (python3 -c '
+import hashlib, json, sys, tarfile
+with tarfile.open(sys.argv[1], "r:") as archive:
+    (manifest,) = json.load(archive.extractfile("manifest.json"))
+    config = archive.extractfile(manifest["Config"]).read()
+    print("sha256:" + hashlib.sha256(config).hexdigest())
+' "$bundle/image.tar"); or exit 1
 gzip -- "$bundle/image.tar"; or exit 1
 tar -C web/dist -czf "$bundle/admin.tar.gz" .; or exit 1
 cp deploy/xun/*.container deploy/xun/*.volume deploy/xun/*.network deploy/xun/*.conf \
