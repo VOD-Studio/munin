@@ -6,3 +6,6 @@
 !src/**
 !migrations/
 !migrations/**
+!scripts/
+scripts/*
+!scripts/cargo-cn.toml

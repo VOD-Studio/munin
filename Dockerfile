@@ -4,12 +4,15 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src/ src/
 COPY migrations/ migrations/
+COPY scripts/cargo-cn.toml /tmp/cargo-cn.toml
 
 ARG TARGETARCH
+ARG CN_MIRROR=false
 # Cargo's cached app fingerprint can outlive the timestamps of a new build context.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=munin-target-${TARGETARCH},target=/app/target,sharing=locked \
-    cargo clean --locked --release -p munin \
+    if [ "$CN_MIRROR" = true ]; then cp /tmp/cargo-cn.toml /usr/local/cargo/config.toml; fi \
+    && cargo clean --locked --release -p munin \
     && cargo build --locked --release --bin munin \
     && install -D -m 0755 target/release/munin /out/munin
 
