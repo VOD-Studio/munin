@@ -1,0 +1,80 @@
+mod api;
+mod config;
+mod db;
+
+use std::{env, time::Duration};
+
+use anyhow::{Context, Result, bail};
+use tokio::{net::TcpListener, sync::watch};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt().with_target(false).init();
+
+    let mut args = env::args_os().skip(1);
+    let command = args.next();
+    if args.next().is_some() {
+        bail!("usage: munin [serve|migrate]");
+    }
+    match command.as_deref().and_then(|arg| arg.to_str()) {
+        Some("migrate") => db::migrate(config::database_options()?).await,
+        Some("serve") => serve().await,
+        None if command.is_none() => serve().await,
+        _ => bail!("usage: munin [serve|migrate]"),
+    }
+}
+
+async fn serve() -> Result<()> {
+    let config = config::ServeConfig::from_env()?;
+    let pool = db::pool(config::database_options()?, config.db_max_connections.get());
+    let public = TcpListener::bind(config.public_bind)
+        .await
+        .context("could not bind public listener")?;
+    let internal = TcpListener::bind(config.internal_bind)
+        .await
+        .context("could not bind internal listener")?;
+    tracing::info!(
+        public = %public.local_addr()?,
+        internal = %internal.local_addr()?,
+        "Munin listening"
+    );
+
+    let (shutdown, stopped) = watch::channel(false);
+    let servers = async {
+        tokio::try_join!(
+            axum::serve(public, api::public()).with_graceful_shutdown(wait(stopped.clone())),
+            axum::serve(internal, api::internal(pool)).with_graceful_shutdown(wait(stopped)),
+        )
+    };
+    tokio::pin!(servers);
+
+    tokio::select! {
+        result = &mut servers => { result?; }
+        result = shutdown_signal() => {
+            result?;
+            shutdown.send_replace(true);
+            tokio::time::timeout(Duration::from_secs(10), &mut servers)
+                .await
+                .context("HTTP shutdown timed out")??;
+        }
+    }
+    Ok(())
+}
+
+async fn wait(mut stopped: watch::Receiver<bool>) {
+    let _ = stopped.wait_for(|stopped| *stopped).await;
+}
+
+async fn shutdown_signal() -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => result,
+            _ = terminate.recv() => Ok(()),
+        }
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await
+}

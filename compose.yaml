@@ -1,0 +1,19 @@
+services:
+  db:
+    image: docker.io/library/postgres:19.0
+    environment:
+      POSTGRES_USER: munin
+      POSTGRES_PASSWORD: munin-dev
+      POSTGRES_DB: munin
+    ports:
+      - "127.0.0.1:${MUNIN_DB_PORT:-55432}:5432"
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "munin", "-d", "munin"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db:

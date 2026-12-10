@@ -1,0 +1,56 @@
+use std::time::Duration;
+
+use axum::{
+    Router,
+    extract::{MatchedPath, State},
+    http::{Request, StatusCode},
+    routing::get,
+};
+use sqlx::PgPool;
+use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
+
+use crate::db;
+
+pub fn public() -> Router {
+    http_layers(Router::new().route("/livez", get(livez)))
+}
+
+pub fn internal(pool: PgPool) -> Router {
+    http_layers(Router::new().route("/readyz", get(readyz)).with_state(pool))
+}
+
+fn http_layers(router: Router) -> Router {
+    router
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::SERVICE_UNAVAILABLE,
+            Duration::from_secs(8),
+        ))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &Request<_>| {
+                    let route = request
+                        .extensions()
+                        .get::<MatchedPath>()
+                        .map_or("<unmatched>", MatchedPath::as_str);
+                    tracing::info_span!("http", route)
+                })
+                .on_response(
+                    tower_http::trace::DefaultOnResponse::new().level(tracing::Level::INFO),
+                ),
+        )
+}
+
+async fn livez() -> &'static str {
+    "ok"
+}
+
+async fn readyz(State(pool): State<PgPool>) -> StatusCode {
+    if matches!(
+        tokio::time::timeout(Duration::from_secs(2), db::schema_ready(&pool)).await,
+        Ok(true)
+    ) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}
