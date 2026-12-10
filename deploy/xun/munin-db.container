@@ -1,0 +1,25 @@
+[Unit]
+Description=Munin PostgreSQL 19.0
+
+[Container]
+Image=docker.io/library/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+ContainerName=munin-db
+Network=munin.network
+NetworkAlias=postgres
+Volume=munin-db.volume:/var/lib/postgresql
+Volume=/etc/munin/init-db.sh:/docker-entrypoint-initdb.d/10-munin.sh:ro,Z
+Environment=POSTGRES_DB=munin
+Environment=POSTGRES_PASSWORD_FILE=/run/secrets/munin-db-super-password
+Secret=munin-db-super-password
+Secret=munin-db-app-password,type=env,target=MUNIN_DB_PASSWORD
+HealthCmd=pg_isready -h 127.0.0.1 -U munin -d munin
+HealthInterval=5s
+HealthRetries=12
+Notify=healthy
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

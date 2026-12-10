@@ -1,0 +1,24 @@
+[Unit]
+Description=Munin crash report ingestion
+Requires=munin-db.service
+After=munin-db.service
+
+[Container]
+Image=munin.image
+ContainerName=munin
+Network=nginx-proxy
+Network=munin.network
+ReadOnly=true
+Secret=munin-database-url,type=env,target=DATABASE_URL
+Environment=VIRTUAL_HOST=munin.rua.plus
+Environment=VIRTUAL_PORT=8080
+Environment=LETSENCRYPT_HOST=munin.rua.plus
+StopTimeout=15
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=180
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

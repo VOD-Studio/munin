@@ -1,0 +1,3 @@
+[Network]
+NetworkName=munin-db
+Internal=true

@@ -41,6 +41,8 @@ docker run -d --name munin --restart unless-stopped --stop-timeout 15 --read-onl
 
 正式部署按摘要固定应用和数据库镜像。迁移成功后启动服务并验证 `/livez` 和 `/readyz`，公网 HTTPS 代理只转发 `8080`。镜像默认将 `8081` 绑定在容器回环地址，容器外的探针可按示例覆盖监听地址，通过受控网络访问。
 
+发布时将 `Cargo.toml` 中的版本号与 Git 标签对齐。推送 `v<版本>` 后，CI 验证并发布同一个生产镜像，自动生成 GitHub Release。部署模板见 [xun Podman 部署](deploy/xun/README.md)。
+
 ## 试发一份崩溃报告
 
 以下命令会生成一条模拟报告，再用相同 ID 和内容发送第二次。两次分别返回 `201 accepted` 和 `200 duplicate`。
