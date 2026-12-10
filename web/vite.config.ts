@@ -3,7 +3,8 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
+  base: command === "build" || isPreview ? "/admin/" : "/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -11,4 +12,4 @@ export default defineConfig({
     },
   },
   server: { host: "127.0.0.1", port: 8080, strictPort: true },
-})
+}))

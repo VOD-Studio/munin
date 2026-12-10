@@ -63,7 +63,7 @@
 
 SPA 位于 `web/`，使用 React、TypeScript 与 Vite，前端独立构建。TanStack Router 解析地址和列表筛选，TanStack Query 管理读请求和缓存。预览使用模拟报告，生产阶段将查询函数接到 Axum 内部管理接口，保持页面组件与 API 请求分离。
 
-部署时由管理域提供 `web/dist/` 并反向代理 `/api/admin/v1/`。静态站处理 SPA 深链接回退，管理 API 由 Axum 响应。管理 UI 及 API 共享身份入口，上报服务使用现有公网监听。生产列表和时间线均按服务端返回的游标分页。
+生产构建以 `https://munin.rua.plus/admin/` 为基路径，反向代理负责 SPA 深链接回退与访问认证。管理查询接入后，同一域名下的 `/api/admin/v1/` 由 Axum 的内部入口响应，并与管理 UI 共享身份验证。生产列表和时间线均按服务端返回的游标分页。
 
 ## 本地预览
 

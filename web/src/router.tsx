@@ -34,6 +34,7 @@ const guide = createRoute({
 })
 
 export const router = createRouter({
+  basepath: import.meta.env.BASE_URL,
   routeTree: root.addChildren([index, issues, issue, incident, guide]),
   scrollRestoration: true,
   defaultViewTransition: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
