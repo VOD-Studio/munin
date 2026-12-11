@@ -55,7 +55,7 @@ export function IssuePage() {
                     </Link>
                   </TableCell>
                   <TableCell className="mono subtle">{item.version}</TableCell>
-                  <TableCell className="timeline-symbol"><SymbolStatus ready={false} /></TableCell>
+                  <TableCell className="timeline-symbol"><SymbolStatus status={item.symbolStatus} /></TableCell>
                   <TableCell className="column-arrow">
                     <Link to="/issues/$issueId/incidents/$incidentId" params={{ issueId, incidentId: item.id }}
                       search={search} className="row-arrow" aria-label={`查看 ${item.id}`} tabIndex={-1}>
@@ -86,7 +86,7 @@ export function IssuePage() {
           </section>
           <section className="panel detail-panel">
             <div className="detail-panel-heading"><h2>代表堆栈</h2>
-              <p><SymbolStatus ready={false} /></p>
+              <p><SymbolStatus status={first.symbolStatus} /></p>
             </div>
             <div className="representative-frame">
               <Terminal size={15} aria-hidden="true" /> <code>{issue.frame === null ? "未采集到堆栈帧" : formatFrame(issue.frame)}</code>
@@ -131,7 +131,7 @@ export function IncidentPage() {
           <div className="detail-panel-heading evidence-heading">
             <div><h2>堆栈证据</h2><p>{reportCount > evidence.length
               ? `显示 ${evidence.length} / ${reportCount} 份报告` : `${reportCount} 份报告 · 1 次故障`}</p></div>
-            <SymbolStatus ready={false} />
+            <SymbolStatus status={current.symbolStatus} />
           </div>
           {evidence.length > 1 && <div className="evidence-switch" role="group" aria-label="证据来源">
             {evidence.map((item) => (
@@ -139,7 +139,7 @@ export function IncidentPage() {
                 onClick={() => setSourceId(item.id)}>{sourceLabels[item.source]}</Button>
             ))}
           </div>}
-          <StackViewer key={current.id} evidence={stack} ready={false} />
+          <StackViewer key={current.id} evidence={stack} ready={stack.stack.length > 0} />
         </section>
         <aside className="detail-aside">
           <section className="panel detail-panel">

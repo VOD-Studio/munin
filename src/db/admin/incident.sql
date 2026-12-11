@@ -19,7 +19,8 @@ SELECT jsonb_build_object(
     'reportCount', (SELECT count(*) FROM reports r WHERE (r.project_id, r.incident_id) = (i.project_id, i.id)),
     'evidence', (SELECT jsonb_agg(jsonb_build_object('id', event_id, 'kind', kind,
         'source', source, 'process', process, 'occurredAt', extract(epoch FROM occurred_at) * 1000,
-        'build', build, 'signal', signal, 'frames', frames)
+        'build', build, 'signal', signal, 'frames', frames,
+        'symbolStatus', symbol_status, 'symbolizedFrames', symbolized_frames)
         ORDER BY representative DESC, received_at, event_id) FROM evidence)
 )
 FROM incident i

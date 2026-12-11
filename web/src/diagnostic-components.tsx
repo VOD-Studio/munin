@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { kindLabels, type Evidence, type FaultKind, type IssueSearch } from "./admin-data"
+import { kindLabels, type Evidence, type FaultKind, type IssueSearch, type SymbolState } from "./admin-data"
 
 export function FaultBadge({ kind }: { kind: FaultKind }) {
   return <Badge variant="outline" className="fault-badge" data-kind={kind}>
@@ -13,10 +13,19 @@ export function FaultBadge({ kind }: { kind: FaultKind }) {
   </Badge>
 }
 
-export function SymbolStatus({ ready }: { ready: boolean }) {
+const symbolLabels = {
+  pending: "待符号化",
+  missing: "缺少匹配符号",
+  partial: "部分符号化",
+  resolved: "已符号化",
+  unavailable: "无可匹配的构建信息",
+}
+
+export function SymbolStatus({ status }: { status?: SymbolState }) {
+  const ready = status === "resolved"
   return <span className="symbol-status" data-ready={ready}>
     {ready ? <Check size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}
-    {ready ? "已符号化" : "未符号化"}
+    {status === undefined ? "未符号化" : symbolLabels[status]}
   </span>
 }
 
@@ -76,9 +85,9 @@ export function StackViewer({ evidence, ready }: { evidence: Evidence; ready: bo
       </TabsList>
       <TabsContent value="symbolized">
         <ol className="stack-frames">
-          {evidence.stack.map(({ name, location }, index) => (
-            <li key={`${name}-${location}`}>
-              <span className="frame-index">{String(index).padStart(2, "0")}</span>
+          {evidence.stack.map(({ name, location, index }, position) => (
+            <li key={index ?? position}>
+              <span className="frame-index">{String(index ?? position).padStart(2, "0")}</span>
               <code>{name}</code>
               <code className="frame-location">{location}</code>
             </li>

@@ -80,3 +80,5 @@ munin symbols register arkclash arkts arm64-v8a "$release_id" "$source_maps_sha2
 ```
 
 Native 调试文件必须包含对应分发库的 DWARF 行号信息。ArkTS 使用该次 HAP 构建输出的 [DevEco sourceMaps.map](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-exception-stack-parsing-principle/)。
+
+为 `munin serve` 设置 `MUNIN_SYMBOL_DIR` 可开启后台符号化。容器部署时把该目录只读挂载，并让服务用户能读取文件。Native 按项目、ABI 和帧内 Build ID 匹配，ArkTS 按项目、ABI 和报告的 `release_id` 匹配。新符号登记后会补跑等待匹配的报告，后台详情保留采集堆栈并展示已还原的位置。

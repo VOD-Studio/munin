@@ -34,6 +34,16 @@ type Frame =
   | { type: "arkts"; module: string; line: number; column: number }
   | { type: "go"; function: string; file: string | null; line: number | null }
 
+export type SymbolState = "pending" | "missing" | "partial" | "resolved" | "unavailable"
+
+type ResolvedFrame = {
+  index: number
+  name: string | null
+  file: string
+  line: number
+  column: number | null
+}
+
 type Issue = {
   id: string
   kind: FaultKind
@@ -61,7 +71,8 @@ type IssueList = {
 type IssueDetail = {
   issue: IssueSummary
   representativeId: string
-  timeline: { id: string; version: string; occurredAt: number }[]
+  symbolStatus?: SymbolState
+  timeline: { id: string; version: string; occurredAt: number; symbolStatus?: SymbolState }[]
   nextCursor: string | null
 }
 
@@ -74,6 +85,8 @@ type ReportEvidence = {
   build: { app_version: string; abi: string; release_id: string | null; os_api: number }
   signal: { number: number; code: number } | null
   frames: Frame[]
+  symbolStatus?: SymbolState
+  symbolizedFrames?: ResolvedFrame[]
 }
 
 type IncidentDetail = {
@@ -85,7 +98,7 @@ type IncidentDetail = {
 
 export type Evidence = {
   frame: string[]
-  stack: { name: string; location: string }[]
+  stack: { name: string; location: string; index?: number }[]
 }
 
 export function parseIssueSearch(input: Record<string, unknown>): IssueSearch {
@@ -182,7 +195,11 @@ export function collectedEvidence(report: ReportEvidence): Evidence {
       frame.type === "native" && frame.elf_build_id
         ? `${formatFrame(frame)}  [Build ID ${frame.elf_build_id}]`
         : formatFrame(frame)),
-    stack: [],
+    stack: (report.symbolizedFrames ?? []).map(({ index, name, file, line, column }) => ({
+      index,
+      name: name ?? file.split("/").at(-1) ?? file,
+      location: `${file}:${line}${column === null ? "" : `:${column}`}`,
+    })),
   }
 }
 

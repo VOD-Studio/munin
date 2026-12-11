@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sys
@@ -5,7 +6,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.client import HTTPConnection
+from pathlib import Path
 from subprocess import CalledProcessError, run
+from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -120,6 +123,45 @@ def verify_admin(public, internal, sql):
     print("Admin queries use project-scoped incident counts, stable cursors, and stored evidence", flush=True)
 
 
+def verify_symbolication(public, internal, sql, app, directory):
+    endpoint = "/v1/projects/arkclash-test/reports"
+    event = str(uuid4())
+    module = "entry|entry|0.1.0|src/main/ets/pages/Index.ts"
+    frames = [{"type": "arkts", "module": module, "line": 1, "column": 1}]
+    body = json.dumps({
+        "schema_version": 1, "event_id": event, "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "kind": "arkts_crash", "source": "hiappevent", "process": "ui",
+        "build": {"app_version": "0.7.1", "release_id": "arkclash-symbol-smoke", "abi": "arm64-v8a", "os_api": 26},
+        "frames": frames,
+    }).encode()
+    assert http(public, endpoint, body)[0] == 201
+    status_sql = f"SELECT symbol_status FROM reports WHERE event_id = '{event}'"
+    wait_until("Reports wait for matching ArkTS symbols", lambda: sql(status_sql) == "missing")
+    data = json.dumps({module: {
+        "version": 3, "sources": ["entry/src/main/ets/pages/Index.ets"], "names": ["onStart"], "mappings": "AAqBGA",
+    }}).encode()
+    digest = hashlib.sha256(data).hexdigest()
+    artifact = directory / digest
+    artifact.write_bytes(data)
+    artifact.chmod(0o644)
+    register = ("exec", app, "/usr/local/bin/munin", "symbols", "register", "arkclash-test", "arkts", "arm64-v8a")
+    docker(*register, "unrelated-release", digest)
+    assert sql(status_sql) == "missing"
+    docker(*register, "arkclash-symbol-smoke", digest)
+    wait_until("Late symbol registration resolves the stored report", lambda: sql(status_sql) == "resolved")
+    issue, incident = sql(f"""SELECT i.issue_id, i.id FROM incidents i JOIN reports r
+                              ON (r.project_id, r.incident_id) = (i.project_id, i.id)
+                              WHERE r.event_id = '{event}'""").split("|")
+    status, detail = http(internal, f"/api/admin/v1/projects/arkclash-test/issues/ARK-{issue}/incidents/{incident}")
+    assert status == 200, (status, detail)
+    evidence = json.loads(detail)["evidence"][0]
+    assert evidence["frames"] == frames and evidence["symbolStatus"] == "resolved"
+    assert evidence["symbolizedFrames"] == [{
+        "index": 0, "name": "onStart", "file": "entry/src/main/ets/pages/Index.ets", "line": 22, "column": 4,
+    }], evidence
+    assert http(public, endpoint, body)[0] == 200
+
+
 def smoke(image):
     name = f"munin-smoke-{os.getpid()}"
     db, app = f"{name}-db", f"{name}-app"
@@ -134,6 +176,9 @@ def smoke(image):
     def published_port(port):
         return int(docker("port", app, f"{port}/tcp", capture=True).strip().rsplit(":", 1)[1])
 
+    symbol_files = TemporaryDirectory(prefix="munin-smoke-symbols-")
+    symbol_dir = Path(symbol_files.name)
+    symbol_dir.chmod(0o755)
     docker("network", "create", name, capture=True)
     try:
         docker("run", "-d", "--name", db, "--network", name, "--network-alias", "postgres",
@@ -141,6 +186,7 @@ def smoke(image):
         wait_until("PostgreSQL 19.0 is available", lambda: sql("SHOW server_version").startswith("19.0"))
         docker("run", "-d", "--name", app, "--network", name, "--read-only", "--stop-timeout", "15",
                *database_env, "--env", "MUNIN_INTERNAL_BIND=0.0.0.0:8081",
+               "--env", "MUNIN_SYMBOL_DIR=/symbols", "--volume", f"{symbol_dir}:/symbols:ro",
                "-p", "127.0.0.1::8080", "-p", "127.0.0.1::8081", image, capture=True)
         public, internal = published_port(8080), published_port(8081)
         wait_until("Public listener is live", lambda: http(public, "/livez")[0] == 200)
@@ -183,6 +229,7 @@ def smoke(image):
         assert sql(f"SELECT count(*) FROM reports WHERE event_id = '{event_id}'") == "1"
         print("Concurrent retry persisted one report", flush=True)
         verify_admin(public, internal, sql)
+        verify_symbolication(public, internal, sql, app, symbol_dir)
         docker("stop", app, capture=True)
         assert docker("inspect", "--format", "{{.State.ExitCode}}", app, capture=True).strip() == "0"
     except Exception:
@@ -192,6 +239,7 @@ def smoke(image):
     finally:
         docker("rm", "-fv", app, db, capture=True, check=False)
         docker("network", "rm", name, capture=True, check=False)
+        symbol_files.cleanup()
 
 
 if __name__ == "__main__":

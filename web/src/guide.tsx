@@ -45,7 +45,7 @@ export function ComponentGuide() {
             <div className="badge-samples">
               {(Object.keys(kindLabels) as FaultKind[]).map((kind) => <FaultBadge key={kind} kind={kind} />)}
             </div>
-            <div className="badge-samples"><SymbolStatus ready /><SymbolStatus ready={false} /></div>
+            <div className="badge-samples"><SymbolStatus status="resolved" /><SymbolStatus status="pending" /></div>
           </div>
         </section>
         <section className="panel detail-panel">

@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     env,
-    fs::File,
+    fs::OpenOptions,
     io::Read,
     path::{Path, PathBuf},
 };
@@ -13,7 +13,13 @@ use sha2::{Digest, Sha256};
 
 use crate::{config, db, report::valid_release_id};
 
-#[derive(Clone, Copy)]
+mod resolve;
+pub mod worker;
+
+pub use resolve::resolve_command;
+
+#[derive(Clone, Copy, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 enum Kind {
     Native,
     Arkts,
@@ -69,7 +75,7 @@ pub async fn register(project: &str, kind: &str, abi: &str, key: &str, sha256: &
         .fetch_optional(&mut *tx)
         .await?
         .context("unknown project")?;
-    sqlx::query(
+    let inserted = sqlx::query(
         "INSERT INTO symbol_artifacts (project_id, kind, abi, build_key, sha256)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (project_id, kind, abi, build_key) DO NOTHING",
@@ -80,7 +86,8 @@ pub async fn register(project: &str, kind: &str, abi: &str, key: &str, sha256: &
     .bind(key)
     .bind(sha256)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
     let stored: String = sqlx::query_scalar(
         "SELECT sha256 FROM symbol_artifacts
          WHERE project_id = $1 AND kind = $2 AND abi = $3 AND build_key = $4",
@@ -95,6 +102,9 @@ pub async fn register(project: &str, kind: &str, abi: &str, key: &str, sha256: &
         stored == sha256,
         "symbol build key already has a different digest"
     );
+    if inserted != 0 {
+        worker::reschedule(&mut tx, project_id, kind, abi, key).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -111,19 +121,24 @@ fn read_artifact(root: &Path, kind: Kind, sha256: &str) -> Result<Vec<u8>> {
         Kind::Native => 256 * 1024 * 1024,
         Kind::Arkts => 32 * 1024 * 1024,
     };
-    let file = root.join(sha256);
-    let metadata = file
-        .symlink_metadata()
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options
+        .open(root.join(sha256))
         .context("symbol file is unavailable")?;
+    let metadata = file.metadata()?;
     ensure!(metadata.is_file(), "symbol file must be a regular file");
     ensure!(
         metadata.len() <= max_bytes,
         "symbol file exceeds the size limit"
     );
     let mut bytes = Vec::new();
-    File::open(file)?
-        .take(max_bytes + 1)
-        .read_to_end(&mut bytes)?;
+    file.take(max_bytes + 1).read_to_end(&mut bytes)?;
     ensure!(
         bytes.len() as u64 <= max_bytes,
         "symbol file exceeds the size limit"

@@ -7,6 +7,7 @@ pub struct ServeConfig {
     pub public_bind: SocketAddr,
     pub internal_bind: SocketAddr,
     pub admin_socket: Option<PathBuf>,
+    pub symbol_dir: Option<PathBuf>,
     pub db_max_connections: NonZeroU32,
 }
 
@@ -16,6 +17,9 @@ impl ServeConfig {
             public_bind: read("MUNIN_PUBLIC_BIND", "127.0.0.1:8080")?,
             internal_bind: read("MUNIN_INTERNAL_BIND", "127.0.0.1:8081")?,
             admin_socket: env::var_os("MUNIN_ADMIN_SOCKET")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
+            symbol_dir: env::var_os("MUNIN_SYMBOL_DIR")
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from),
             db_max_connections: read("MUNIN_DB_MAX_CONNECTIONS", "8")?,
