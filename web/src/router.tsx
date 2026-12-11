@@ -9,6 +9,11 @@ const index = createRoute({
   path: "/",
   beforeLoad: () => { throw redirect({ to: "/issues" }) },
 })
+const login = createRoute({
+  getParentRoute: () => root,
+  path: "/login",
+  component: lazyRouteComponent(() => import("./login"), "LoginPage"),
+})
 const issues = createRoute({
   getParentRoute: () => root,
   path: "/issues",
@@ -35,7 +40,7 @@ const guide = createRoute({
 
 export const router = createRouter({
   basepath: import.meta.env.BASE_URL,
-  routeTree: root.addChildren([index, issues, issue, incident, guide]),
+  routeTree: root.addChildren([index, login, issues, issue, incident, guide]),
   scrollRestoration: true,
   defaultViewTransition: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
 })

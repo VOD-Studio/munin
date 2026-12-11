@@ -1,9 +1,10 @@
-import { Link, Outlet, useLocation } from "@tanstack/react-router"
-import { Activity, Boxes, ChevronRight, Layers3, Menu, Moon, Sun } from "lucide-react"
-import { useEffect, useState } from "react"
+import { Link, Outlet, useLocation, useMatches } from "@tanstack/react-router"
+import { Activity, Boxes, ChevronRight, Layers3, Menu } from "lucide-react"
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { parseIssueSearch } from "./demo-data"
+import { ThemeToggle } from "./theme-toggle"
 
 function Brand({ onClick }: { onClick?: () => void }) {
   return (
@@ -40,25 +41,17 @@ function Navigation({ pathname, onNavigate }: { pathname: string; onNavigate?: (
   )
 }
 
-function initialTheme() {
-  const saved = window.localStorage.getItem("munin-theme")
-  if (saved === "dark" || saved === "light") return saved
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-}
-
 export function AppShell() {
   const { pathname, search } = useLocation()
-  const [theme, setTheme] = useState(initialTheme)
+  const isLogin = useMatches({ select: (matches) => matches.some((match) => match.routeId === "/login") })
   const [menuOpen, setMenuOpen] = useState(false)
+
+  if (isLogin) return <Outlet />
+
   const path = pathname.split("/")
   const issueId = path[2]
   const incidentId = path[4]
   const activeSearch = parseIssueSearch(search)
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark")
-    window.localStorage.setItem("munin-theme", theme)
-  }, [theme])
 
   return (
     <div className="app-shell">
@@ -98,13 +91,7 @@ export function AppShell() {
                 </>
               )}
             </nav>
-            <Button
-              variant="ghost" size="icon" className="theme-button"
-              aria-label={theme === "light" ? "切换到深色模式" : "切换到浅色模式"}
-              onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-            >
-              {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
-            </Button>
+            <ThemeToggle />
           </div>
         </header>
         <main className="main-content" id="main-content"><Outlet key={pathname} /></main>

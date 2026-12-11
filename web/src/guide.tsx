@@ -1,4 +1,5 @@
-import { Play, RotateCcw } from "lucide-react"
+import { Link } from "@tanstack/react-router"
+import { ArrowUpRight, Play, RotateCcw } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { FaultBadge, PageHeader, StackViewer, SymbolStatus } from "./diagnostic-components"
@@ -26,7 +27,9 @@ export function ComponentGuide() {
   const [motion, setMotion] = useState(0)
   return (
     <div className="page guide-page">
-      <PageHeader title="组件规范" description="查看后台的主题、故障标签、堆栈和动效。" />
+      <PageHeader title="组件规范" description="查看后台的主题、故障标签、堆栈和动效。" actions={
+        <Button asChild variant="outline"><Link to="/login">登录页预览<ArrowUpRight aria-hidden="true" /></Link></Button>
+      } />
       <section className="panel detail-panel">
         <div className="detail-panel-heading"><h2>主题与排版</h2><p>Geist · Noto Sans CJK SC · 等宽数字</p></div>
         <div className="swatches">
