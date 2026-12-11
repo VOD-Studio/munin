@@ -1,4 +1,4 @@
-use std::{env, net::SocketAddr, num::NonZeroU32, str::FromStr};
+use std::{env, net::SocketAddr, num::NonZeroU32, path::PathBuf, str::FromStr};
 
 use anyhow::{Context, Result, anyhow};
 use sqlx::postgres::PgConnectOptions;
@@ -6,6 +6,7 @@ use sqlx::postgres::PgConnectOptions;
 pub struct ServeConfig {
     pub public_bind: SocketAddr,
     pub internal_bind: SocketAddr,
+    pub admin_socket: Option<PathBuf>,
     pub db_max_connections: NonZeroU32,
 }
 
@@ -14,6 +15,9 @@ impl ServeConfig {
         Ok(Self {
             public_bind: read("MUNIN_PUBLIC_BIND", "127.0.0.1:8080")?,
             internal_bind: read("MUNIN_INTERNAL_BIND", "127.0.0.1:8081")?,
+            admin_socket: env::var_os("MUNIN_ADMIN_SOCKET")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
             db_max_connections: read("MUNIN_DB_MAX_CONNECTIONS", "8")?,
         })
     }

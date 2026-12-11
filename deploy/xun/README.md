@@ -1,6 +1,6 @@
 # Munin 在 xun 上的部署
 
-在 xun 上以 root 运行 Podman Quadlet，接入现有的 `nginx-proxy` 和 ACME。`munin.rua.plus` 接收报告，`/admin/` 通过 HTTP Basic 认证提供后台预览。预览使用模拟数据。PostgreSQL 19.0 运行在独立的内部网络和命名卷上。
+在 xun 上以 root 运行 Podman Quadlet，接入现有的 `nginx-proxy` 和 ACME。`munin.rua.plus` 接收报告，`/admin/` 通过 HTTP Basic 认证提供后台预览。管理查询路径 `/api/admin/v1/` 使用同一套 HTTP Basic 认证，经 Unix 套接字交给 Munin。PostgreSQL 19.0 运行在独立的内部网络和命名卷上。
 
 ## 从本机构建并部署
 
@@ -56,6 +56,9 @@ unset admin_hash
 chown "0:$(podman exec nginx-proxy id -g nginx)" "$proxy/vhost.d/.munin.htpasswd"
 chmod 0640 "$proxy/vhost.d/.munin.htpasswd"
 
+nginx_gid=$(podman exec nginx-proxy id -g nginx)
+install -d -m 0755 "$proxy/html/munin"
+install -d -m 2750 -o 65532 -g "$nginx_gid" "$proxy/html/munin/.admin-api"
 install -d -m 0755 "$proxy/html/munin/admin"
 tar --no-same-owner -xzf munin-admin-v*.tar.gz -C "$proxy/html/munin/admin"
 install -m 0644 munin.rua.plus.conf "$proxy/vhost.d/munin.rua.plus"
@@ -65,13 +68,15 @@ podman run --rm --read-only --network munin-db \
   --secret munin-database-url,type=env,target=DATABASE_URL "$image" migrate
 systemctl start munin.service
 podman exec nginx-proxy nginx -t
+podman exec nginx-proxy nginx -s reload
 ```
 
-ACME 签发后检查公网 `/livez`、未经认证的 `/admin/` 返回 `401`，以及用管理员凭据打开后台和深链接。用服务的容器网络命名空间检查 `/readyz` 返回 `204`。
+ACME 签发后检查公网 `/livez`、未经认证的 `/admin/` 返回 `401`，以及用管理员凭据打开后台、深链接和管理查询。用服务的容器网络命名空间检查 `/readyz` 返回 `204`。
 
 ```sh
 curl -fsS https://munin.rua.plus/livez
 curl -fsS -u munin https://munin.rua.plus/admin/ -o /dev/null
+curl -fsS -u munin 'https://munin.rua.plus/api/admin/v1/projects/arkclash/issues?range=1'
 pid=$(podman inspect --format '{{.State.Pid}}' munin)
 nsenter -t "$pid" -n curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/readyz
 ```

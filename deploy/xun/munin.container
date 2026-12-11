@@ -9,6 +9,8 @@ ContainerName=munin
 Network=nginx-proxy
 Network=munin.network
 ReadOnly=true
+Volume=/root/docker/nginx-proxy/html/munin/.admin-api:/run/munin-admin:rw
+Environment=MUNIN_ADMIN_SOCKET=/run/munin-admin/munin.sock
 Secret=munin-database-url,type=env,target=DATABASE_URL
 Environment=VIRTUAL_HOST=munin.rua.plus
 Environment=VIRTUAL_PORT=8080

@@ -1,3 +1,4 @@
+mod admin_socket;
 mod api;
 mod config;
 mod db;
@@ -49,11 +50,13 @@ async fn serve() -> Result<()> {
     );
 
     let (shutdown, stopped) = watch::channel(false);
+    let admin = api::internal(pool.clone());
     let servers = async {
         tokio::try_join!(
             axum::serve(public, api::public(pool.clone()))
                 .with_graceful_shutdown(wait(stopped.clone())),
-            axum::serve(internal, api::internal(pool)).with_graceful_shutdown(wait(stopped)),
+            axum::serve(internal, admin.clone()).with_graceful_shutdown(wait(stopped.clone())),
+            admin_socket::serve(config.admin_socket.as_deref(), admin, wait(stopped)),
         )
     };
     tokio::pin!(servers);

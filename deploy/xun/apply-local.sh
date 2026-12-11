@@ -19,6 +19,8 @@ override="$override_dir/10-local-image.conf"
 settings=/etc/munin
 proxy=/root/docker/nginx-proxy
 admin="$proxy/html/munin/admin"
+socket_dir="$proxy/html/munin/.admin-api"
+admin_api=/api/admin/v1/projects/arkclash/issues
 vhost="$proxy/vhost.d/munin.rua.plus"
 location="$proxy/vhost.d/munin.rua.plus_location"
 auth="$proxy/vhost.d/.munin.htpasswd"
@@ -37,6 +39,9 @@ admin_asset=$(sed -n 's/.*src="\(\/admin\/assets\/[^" ]*\.js\)".*/\1/p' admin-as
 [[ -n $admin_asset ]]
 chmod -R u=rwX,go=rX admin-assets/assets
 
+nginx_gid=$(podman exec nginx-proxy id -g nginx)
+install -d -m 0755 "$proxy/html/munin"
+install -d -m 2750 -o 65532 -g "$nginx_gid" "$socket_dir"
 install -d -m 0700 "$settings"
 if ! podman secret exists munin-db-super-password; then
     openssl rand -hex 32 | tr -d '\n' | podman secret create munin-db-super-password -
@@ -55,7 +60,7 @@ if [[ ! -s $auth ]]; then
     fi
     hash=$(openssl passwd -6 -stdin < "$password_file")
     printf 'munin:%s\n' "$hash" > htpasswd
-    install -m 0640 -g "$(podman exec nginx-proxy id -g nginx)" htpasswd "$auth"
+    install -m 0640 -g "$nginx_gid" htpasswd "$auth"
 fi
 
 install -m 0755 init-db.sh "$settings/init-db.sh"
@@ -106,6 +111,7 @@ restore_on_error() {
         fi
     done
     systemctl daemon-reload || true
+    if podman exec nginx-proxy nginx -t; then podman exec nginx-proxy nginx -s reload || true; fi
     if $was_running && systemctl restart munin.service && wait_ready; then
         printf '部署失败，上一版已恢复就绪。\n' >&2
     else
@@ -126,8 +132,10 @@ install -m 0644 local-image.conf "$override"
 systemctl daemon-reload
 systemctl restart munin.service
 wait_ready
+curl --noproxy '*' --unix-socket "$socket_dir/munin.sock" --max-time 5 -fsS -o /dev/null \
+    "http://localhost$admin_api?range=1"
 podman exec nginx-proxy nginx -t
-trap - ERR
+podman exec nginx-proxy nginx -s reload
 
 https=(--noproxy '*' --resolve munin.rua.plus:443:127.0.0.1 --max-time 5 -sS -o /dev/null)
 for _ in {1..60}; do
@@ -137,10 +145,16 @@ done
 curl "${https[@]}" --fail https://munin.rua.plus/livez
 status=$(curl "${https[@]}" -w '%{http_code}' https://munin.rua.plus/admin/)
 [[ $status == 401 ]]
+status=$(curl "${https[@]}" -w '%{http_code}' "https://munin.rua.plus$admin_api")
+[[ $status == 401 ]]
 if [[ -s $password_file ]]; then
     { printf 'machine munin.rua.plus login munin password '; cat "$password_file"; } > admin.netrc
     curl "${https[@]}" --fail --netrc-file admin.netrc https://munin.rua.plus/admin/issues
     curl "${https[@]}" --fail --netrc-file admin.netrc "https://munin.rua.plus$admin_asset"
+    content_type=$(curl "${https[@]}" --fail --netrc-file admin.netrc -w '%{content_type}' \
+        "https://munin.rua.plus$admin_api?range=1")
+    [[ $content_type == application/json* ]]
     printf '后台凭据：xun:%s（用户 munin）\n' "$password_file"
 fi
+trap - ERR
 printf 'Munin 已部署。镜像 %s，HTTPS 和数据库就绪检查通过。\n' "$image"
