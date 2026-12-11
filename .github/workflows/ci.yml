@@ -53,7 +53,7 @@ jobs:
         working-directory: web
       - run: bun run build
         working-directory: web
-      - name: Archive the admin preview
+      - name: Archive the admin dashboard
         if: github.ref_type == 'tag'
         run: tar -C web/dist -czf munin-admin.tar.gz .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

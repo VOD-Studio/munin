@@ -212,18 +212,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .nav-link:hover { color: var(--foreground); background: var(--muted); }
 .nav-link[data-selected="true"] { color: var(--accent-foreground); background: var(--accent); font-weight: 630; }
 
-.workspace-state {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: auto;
-  padding: 15px 10px 0;
-  border-top: 1px solid var(--hairline);
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.workspace-dot { height: 7px; width: 7px; border-radius: 50%; background: var(--bar-hover); }
-
 .main-shell { min-width: 0; }
 .topbar {
   z-index: 5;
@@ -275,9 +263,10 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   letter-spacing: -.045em;
 }
 .page-heading p { margin-top: 9px; font-size: 13px; color: var(--muted-foreground); }
-.heading-meta { display: flex; gap: 10px; align-items: center; margin-bottom: 11px; color: var(--muted-foreground); }
+.heading-meta { display: flex; flex-wrap: wrap; overflow-wrap: anywhere; gap: 10px; align-items: center; margin-bottom: 11px; color: var(--muted-foreground); }
 .heading-actions, .pagination { display: flex; align-items: center; gap: 8px; }
 .heading-actions [data-slot="select-trigger"], .heading-actions [data-slot="button"] { height: 36px; }
+.heading-actions { flex-wrap: wrap; }
 .range-select { min-width: 126px; }
 .refresh-button svg { width: 16px; height: 16px; }
 .refreshing { animation: spin 780ms linear infinite; }
@@ -385,9 +374,9 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .issue-table tbody tr, .timeline-table tbody tr { transition: background-color var(--feedback) var(--ease-out); }
 .issue-table tbody tr:hover, .timeline-table tbody tr:hover { background: color-mix(in srgb, var(--accent), var(--card) 57%); }
 .issue-name-cell { width: 39%; min-width: 180px; }
-.row-title { color: var(--foreground); font-weight: 610; font-size: 13px; border-radius: 4px; }
+.row-title { overflow-wrap: anywhere; color: var(--foreground); font-weight: 610; font-size: 13px; border-radius: 4px; }
 .row-title:hover { color: var(--primary); }
-.row-secondary { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--muted-foreground); }
+.row-secondary { display: flex; flex-wrap: wrap; overflow-wrap: anywhere; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--muted-foreground); }
 .column-count { text-align: right; padding-right: 20px; }
 .column-timestamp { padding-left: 12px; }
 .column-arrow { width: 41px; }
@@ -538,6 +527,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   .app-shell { --gutter: 14px; }
   .page { padding-top: 22px; }
   .page-heading { align-items: flex-start; flex-direction: column; margin-bottom: 17px; }
+  .page-heading { overflow-wrap: anywhere; }
   .page-heading p { font-size: 12px; }
   .topbar-content { gap: 5px; }
   .breadcrumbs { gap: 5px; font-size: 11px; }

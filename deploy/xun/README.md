@@ -1,6 +1,6 @@
 # Munin 在 xun 上的部署
 
-在 xun 上以 root 运行 Podman Quadlet，接入现有的 `nginx-proxy` 和 ACME。`munin.rua.plus` 接收报告，`/admin/` 通过 HTTP Basic 认证提供后台预览。管理查询路径 `/api/admin/v1/` 使用同一套 HTTP Basic 认证，经 Unix 套接字交给 Munin。PostgreSQL 19.0 运行在独立的内部网络和命名卷上。
+在 xun 上以 root 运行 Podman Quadlet，接入现有的 `nginx-proxy` 和 ACME。`munin.rua.plus` 接收报告，`/admin/` 通过 HTTP Basic 认证提供崩溃诊断后台。管理查询路径 `/api/admin/v1/` 使用同一套 HTTP Basic 认证，经 Unix 套接字交给 Munin。PostgreSQL 19.0 运行在独立的内部网络和命名卷上。
 
 ## 从本机构建并部署
 

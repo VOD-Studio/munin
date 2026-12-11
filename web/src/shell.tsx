@@ -3,28 +3,32 @@ import { Activity, Boxes, ChevronRight, Layers3, Menu } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
-import { parseIssueSearch } from "./demo-data"
+import { parseIssueSearch, projectLabels, type Project } from "./admin-data"
 import { ThemeToggle } from "./theme-toggle"
 
-function Brand({ onClick }: { onClick?: () => void }) {
+function Brand({ project, onClick }: { project: Project; onClick?: () => void }) {
   return (
-    <Link to="/issues" className="brand" onClick={onClick}>
+    <Link to="/issues" search={{ project }} className="brand" onClick={onClick}>
       <span className="brand-mark"><Activity size={19} aria-hidden="true" /></span>
       <span>Munin</span>
     </Link>
   )
 }
 
-function Navigation({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function Navigation({ pathname, project, onNavigate }: {
+  pathname: string
+  project: Project
+  onNavigate?: () => void
+}) {
   const active = pathname !== "/components"
   return (
     <div className="sidebar-body">
       <div className="project-tile">
         <span className="project-icon"><Layers3 size={17} aria-hidden="true" /></span>
-        <span><strong>ArkClash</strong><small>崩溃诊断</small></span>
+        <span><strong>ArkClash</strong><small>{projectLabels[project]}</small></span>
       </div>
       <nav aria-label="主导航" className="side-nav">
-        <Link to="/issues" className="nav-link" data-selected={active} onClick={onNavigate}>
+        <Link to="/issues" search={{ project }} className="nav-link" data-selected={active} onClick={onNavigate}>
           <Activity size={17} aria-hidden="true" />
           故障问题
         </Link>
@@ -33,10 +37,6 @@ function Navigation({ pathname, onNavigate }: { pathname: string; onNavigate?: (
           组件规范
         </Link>
       </nav>
-      <div className="workspace-state">
-        <span className="workspace-dot" aria-hidden="true" />
-        示例数据
-      </div>
     </div>
   )
 }
@@ -52,12 +52,13 @@ export function AppShell() {
   const issueId = path[2]
   const incidentId = path[4]
   const activeSearch = parseIssueSearch(search)
+  const project = activeSearch.project ?? "arkclash"
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <Brand />
-        <Navigation pathname={pathname} />
+        <Brand project={project} />
+        <Navigation pathname={pathname} project={project} />
       </aside>
       <div className="main-shell">
         <header className="topbar">
@@ -70,12 +71,12 @@ export function AppShell() {
               </SheetTrigger>
               <SheetContent side="left" className="mobile-sidebar" aria-describedby={undefined}>
                 <SheetTitle className="sr-only">主导航</SheetTitle>
-                <Brand onClick={() => setMenuOpen(false)} />
-                <Navigation pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+                <Brand project={project} onClick={() => setMenuOpen(false)} />
+                <Navigation pathname={pathname} project={project} onNavigate={() => setMenuOpen(false)} />
               </SheetContent>
             </Sheet>
             <nav className="breadcrumbs" aria-label="当前位置">
-              <span className="breadcrumb-project">ArkClash</span>
+              <span className="breadcrumb-project">{project === "arkclash-test" ? "ArkClash 测试" : "ArkClash"}</span>
               <ChevronRight size={13} aria-hidden="true" />
               {pathname === "/components" ? <strong>组件规范</strong> : (
                 <>

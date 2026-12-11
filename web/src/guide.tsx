@@ -3,7 +3,7 @@ import { ArrowUpRight, Play, RotateCcw } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { FaultBadge, PageHeader, StackViewer, SymbolStatus } from "./diagnostic-components"
-import { kindLabels, type Evidence, type FaultKind } from "./demo-data"
+import { kindLabels, type Evidence, type FaultKind } from "./admin-data"
 
 const palette = [
   ["页面", "--background"],
@@ -15,7 +15,6 @@ const palette = [
 ]
 
 const stack: Evidence = {
-  source: "Go runtime",
   frame: ["runtime.goexit + 0x1", "main.run + 0x31"],
   stack: [
     { name: "main.run", location: "core/main.go:48" },

@@ -1,9 +1,9 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router"
 import { AppShell } from "./shell"
-import { parseIssueSearch } from "./demo-data"
+import { parseIssueSearch } from "./admin-data"
 import { MissingPage } from "./diagnostic-components"
 
-const root = createRootRoute({ component: AppShell, notFoundComponent: MissingPage })
+const root = createRootRoute({ component: AppShell, notFoundComponent: () => <MissingPage /> })
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",

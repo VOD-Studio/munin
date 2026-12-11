@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { ArrowLeft, ArrowRight, Check, Copy, Terminal } from "lucide-react"
 import { useState, type ReactNode } from "react"
@@ -8,35 +8,36 @@ import {
   FaultBadge, LoadError, MissingPage, PageHeader, PendingPage, StackViewer, SymbolStatus,
 } from "./diagnostic-components"
 import {
-  formatTime, incidentQuery, issueQuery, type Evidence,
-} from "./demo-data"
+  collectedEvidence, formatFrame, formatTime, incidentQuery, issueModule, issueQuery, issueTitle,
+  processLabels, sourceLabels, type Evidence,
+} from "./admin-data"
 
 const issueRoute = getRouteApi("/issues/$issueId")
 const incidentRoute = getRouteApi("/issues/$issueId/incidents/$incidentId")
-const timelinePageSize = 8
 
 export function IssuePage() {
   const { issueId } = issueRoute.useParams()
   const search = issueRoute.useSearch()
-  const query = useQuery(issueQuery(issueId))
-  const [page, setPage] = useState(1)
+  const query = useInfiniteQuery(issueQuery(search.project ?? "arkclash", issueId))
   if (query.isPending) return <PendingPage />
-  if (query.isError) return <LoadError retry={() => { void query.refetch() }} />
-  if (query.data === null) return <MissingPage />
-  const { issue, timeline } = query.data
-  const representative = timeline.find((item) => item.symbolized) ?? timeline[0]
-  const visible = timeline.slice(0, page * timelinePageSize)
+  if (!query.data) return <LoadError retry={() => { void query.refetch() }} />
+  const first = query.data.pages[0]
+  if (first === null) return <MissingPage search={search} />
+  const { issue, representativeId } = first
+  const timeline = query.data.pages.flatMap((page) => page?.timeline ?? [])
+  const module = issueModule(issue)
+  const description = [module, processLabels[issue.process]].filter(Boolean).join(" · ")
 
   return (
     <div className="page">
       <Button variant="ghost" size="sm" asChild className="back-link">
         <Link to="/issues" search={search}><ArrowLeft aria-hidden="true" />返回问题列表</Link>
       </Button>
-      <PageHeader title={issue.title} description={`${issue.module} · ${issue.process === "vpn" ? "VPN 进程" : "UI 进程"}`}
+      <PageHeader title={issueTitle(issue)} description={description}
         meta={<><FaultBadge kind={issue.kind} /><code>{issue.id}</code></>} />
       <div className="detail-grid">
         <section className="panel detail-panel">
-          <div className="detail-panel-heading"><h2>故障时间线</h2><p>{timeline.length} 次故障 · UTC+8</p></div>
+          <div className="detail-panel-heading"><h2>故障时间线</h2><p>{issue.count} 次故障 · UTC+8</p></div>
           <Table className="timeline-table">
             <TableHeader>
               <TableRow><TableHead scope="col">发生时间</TableHead><TableHead scope="col">故障编号</TableHead>
@@ -44,15 +45,17 @@ export function IssuePage() {
                 <TableHead scope="col" className="column-arrow"><span className="sr-only">详情</span></TableHead></TableRow>
             </TableHeader>
             <TableBody>
-              {visible.map((item) => (
+              {timeline.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell className="mono">{formatTime(item.occurredAt)}</TableCell>
                   <TableCell>
                     <Link to="/issues/$issueId/incidents/$incidentId" params={{ issueId, incidentId: item.id }}
-                      search={search} className="mono row-title">{item.id}</Link>
+                      search={search} className="mono row-title" title={item.id} aria-label={item.id}>
+                      {item.id.slice(0, 8)}…
+                    </Link>
                   </TableCell>
                   <TableCell className="mono subtle">{item.version}</TableCell>
-                  <TableCell className="timeline-symbol"><SymbolStatus ready={item.symbolized} /></TableCell>
+                  <TableCell className="timeline-symbol"><SymbolStatus ready={false} /></TableCell>
                   <TableCell className="column-arrow">
                     <Link to="/issues/$issueId/incidents/$incidentId" params={{ issueId, incidentId: item.id }}
                       search={search} className="row-arrow" aria-label={`查看 ${item.id}`} tabIndex={-1}>
@@ -63,9 +66,12 @@ export function IssuePage() {
               ))}
             </TableBody>
           </Table>
-          {visible.length < timeline.length && <div className="table-footer">
-            <span>已显示 {visible.length} / {timeline.length} 次</span>
-            <Button variant="outline" size="sm" onClick={() => setPage(page + 1)}>加载更多</Button>
+          {query.hasNextPage && <div className="table-footer">
+            <span>已显示 {timeline.length} / {issue.count} 次</span>
+            <Button variant="outline" size="sm" disabled={query.isFetchingNextPage}
+              onClick={() => { void query.fetchNextPage() }}>
+              {query.isFetchNextPageError ? "重试加载" : query.isFetchingNextPage ? "加载中…" : "加载更多"}
+            </Button>
           </div>}
         </section>
         <div className="detail-aside">
@@ -80,14 +86,14 @@ export function IssuePage() {
           </section>
           <section className="panel detail-panel">
             <div className="detail-panel-heading"><h2>代表堆栈</h2>
-              <p><SymbolStatus ready={representative.symbolized} /></p>
+              <p><SymbolStatus ready={false} /></p>
             </div>
             <div className="representative-frame">
-              <Terminal size={15} aria-hidden="true" /> <code>{issue.frame}</code>
+              <Terminal size={15} aria-hidden="true" /> <code>{issue.frame === null ? "未采集到堆栈帧" : formatFrame(issue.frame)}</code>
             </div>
             <div className="card-action">
               <Button asChild variant="ghost" size="sm">
-                <Link to="/issues/$issueId/incidents/$incidentId" params={{ issueId, incidentId: representative.id }} search={search}>
+                <Link to="/issues/$issueId/incidents/$incidentId" params={{ issueId, incidentId: representativeId }} search={search}>
                   查看单次故障 <ArrowRight aria-hidden="true" />
                 </Link>
               </Button>
@@ -102,46 +108,54 @@ export function IssuePage() {
 export function IncidentPage() {
   const { issueId, incidentId } = incidentRoute.useParams()
   const search = incidentRoute.useSearch()
-  const query = useQuery(incidentQuery(issueId, incidentId))
-  const [sourceIndex, setSourceIndex] = useState(0)
+  const query = useQuery(incidentQuery(search.project ?? "arkclash", issueId, incidentId))
+  const [sourceId, setSourceId] = useState<string>()
   if (query.isPending) return <PendingPage />
   if (query.isError) return <LoadError retry={() => { void query.refetch() }} />
-  if (query.data === null) return <MissingPage />
-  const { incident, issue, evidence } = query.data
-  const current = evidence[sourceIndex]
+  if (query.data === null) return <MissingPage search={search} />
+  const { incident, issue, evidence, reportCount } = query.data
+  const current = evidence.find((item) => item.id === sourceId) ?? evidence[0]
+  const stack = collectedEvidence(current)
 
   return (
     <div className="page">
       <Button variant="ghost" size="sm" asChild className="back-link">
         <Link to="/issues/$issueId" params={{ issueId }} search={search}><ArrowLeft aria-hidden="true" />返回问题详情</Link>
       </Button>
-      <PageHeader title="单次故障" description={issue.title}
-        meta={<><FaultBadge kind={issue.kind} /><code>{incident.id}</code></>}
-        actions={<CopyStack evidence={current} key={current.source} />}
+      <PageHeader title="单次故障" description={issueTitle(issue)}
+        meta={<><FaultBadge kind={current.kind} /><code>{incident.id}</code></>}
+        actions={stack.frame.length > 0 && <CopyStack evidence={stack} key={current.id} />}
       />
       <div className="detail-grid">
         <section className="panel detail-panel evidence-panel">
           <div className="detail-panel-heading evidence-heading">
-            <div><h2>堆栈证据</h2><p>{evidence.length} 个来源 · 1 次故障</p></div>
-            <SymbolStatus ready={incident.symbolized} />
+            <div><h2>堆栈证据</h2><p>{reportCount > evidence.length
+              ? `显示 ${evidence.length} / ${reportCount} 份报告` : `${reportCount} 份报告 · 1 次故障`}</p></div>
+            <SymbolStatus ready={false} />
           </div>
           {evidence.length > 1 && <div className="evidence-switch" role="group" aria-label="证据来源">
-            {evidence.map((item, index) => (
-              <Button key={item.source} variant="ghost" size="sm" aria-pressed={sourceIndex === index}
-                onClick={() => setSourceIndex(index)}>{item.source}</Button>
+            {evidence.map((item) => (
+              <Button key={item.id} variant="ghost" size="sm" aria-pressed={current.id === item.id}
+                onClick={() => setSourceId(item.id)}>{sourceLabels[item.source]}</Button>
             ))}
           </div>}
-          <StackViewer key={current.source} evidence={current} ready={incident.symbolized} />
+          <StackViewer key={current.id} evidence={stack} ready={false} />
         </section>
         <aside className="detail-aside">
           <section className="panel detail-panel">
             <div className="detail-panel-heading"><h2>运行环境</h2></div>
             <Facts>
               <Fact label="发生时间"><span className="mono">{formatTime(incident.occurredAt)}</span></Fact>
-              <Fact label="应用版本"><code>{incident.version}</code></Fact>
-              <Fact label="进程">{issue.process === "vpn" ? "VPN" : "UI"}</Fact>
-              <Fact label="架构"><code>arm64-v8a</code></Fact>
-              <Fact label="构建"><code>{incident.buildId}</code></Fact>
+              <Fact label="采集来源">{sourceLabels[current.source]}</Fact>
+              <Fact label="应用版本"><code>{current.build.app_version}</code></Fact>
+              <Fact label="进程">{processLabels[current.process]}</Fact>
+              <Fact label="架构"><code>{current.build.abi}</code></Fact>
+              <Fact label="构建"><code>{current.build.release_id ?? "未记录"}</code></Fact>
+              <Fact label="系统 API"><code>{current.build.os_api}</code></Fact>
+              {current.signal && <Fact label="信号">
+                <code>{current.signal.number} · code {current.signal.code}</code>
+              </Fact>}
+              <Fact label="报告编号"><code>{current.id}</code></Fact>
             </Facts>
           </section>
         </aside>

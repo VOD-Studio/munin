@@ -11,9 +11,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyState, FaultBadge, LoadError, PageHeader } from "./diagnostic-components"
 import {
-  formatDay, formatTime, issueListQuery, kindLabels, versions,
-  type FaultKind, type IssueSearch,
-} from "./demo-data"
+  formatDay, formatTime, issueListQuery, issueModule, issueTitle, kindLabels, processLabels, projectLabels,
+  type FaultKind, type IssueSearch, type Process, type Project,
+} from "./admin-data"
 
 const route = getRouteApi("/issues")
 const kinds = Object.entries(kindLabels)
@@ -24,11 +24,14 @@ export function IssuesPage() {
   const query = useQuery(issueListQuery(search))
   const data = query.data
   const range = search.range ?? 7
+  const project = search.project ?? "arkclash"
+  const versions = Array.from(new Set([...(data?.versions ?? []), ...(search.version ? [search.version] : [])]))
+  const hasCursor = Boolean(search.after || search.before)
   const hasFilters = Boolean(search.q || search.kind || search.version || search.process)
   const recent = search.sort === "recent"
 
   function adjust(patch: IssueSearch, replace = false) {
-    void navigate({ search: (previous) => ({ ...previous, page: undefined, ...patch }), replace, viewTransition: false })
+    void navigate({ search: (previous) => ({ ...previous, after: undefined, before: undefined, ...patch }), replace, viewTransition: false })
   }
 
   function clearFilters() {
@@ -40,6 +43,14 @@ export function IssuesPage() {
       <PageHeader title="故障问题" description="查看 ArkClash 收到的故障、重复问题和堆栈证据。"
         actions={
           <>
+            <Select value={project} onValueChange={(value) => {
+              void navigate({ search: { project: value as Project, range: search.range } })
+            }}>
+              <SelectTrigger aria-label="项目"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(projectLabels).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+              </SelectContent>
+            </Select>
             <Select value={String(range)} onValueChange={(value) => adjust({ range: Number(value) as IssueSearch["range"] })}>
               <SelectTrigger aria-label="统计时间" className="range-select">
                 <CalendarDays size={16} aria-hidden="true" /><SelectValue />
@@ -66,7 +77,7 @@ export function IssuesPage() {
             <p>按故障实例计数</p>
             <div className="summary-breakdown">
               <div><span><Layers3 size={14} aria-hidden="true" />问题分组</span><strong className="mono">{data.groupCount}</strong></div>
-              <div><span><Clock3 size={14} aria-hidden="true" />待符号化</span><strong className="mono">{data.pending}</strong></div>
+              <div><span><Clock3 size={14} aria-hidden="true" />未符号化</span><strong className="mono">{data.total}</strong></div>
             </div>
           </section>
           <TrendChart trend={data.trend} />
@@ -102,12 +113,11 @@ export function IssuesPage() {
                 {versions.map((version) => <SelectItem key={version} value={version}>{version}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Select value={search.process ?? "all"} onValueChange={(value) => adjust({ process: value === "vpn" || value === "ui" ? value : undefined })}>
+            <Select value={search.process ?? "all"} onValueChange={(value) => adjust({ process: value === "all" ? undefined : value as Process })}>
               <SelectTrigger aria-label="进程"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">全部进程</SelectItem>
-                <SelectItem value="vpn">VPN</SelectItem>
-                <SelectItem value="ui">UI</SelectItem>
+                {Object.entries(processLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
               </SelectContent>
             </Select>
             {hasFilters && <Button variant="ghost" size="icon" aria-label="清除筛选" onClick={clearFilters}>
@@ -140,8 +150,9 @@ export function IssuesPage() {
                 {data.rows.map((issue) => (
                   <TableRow key={issue.id}>
                     <TableCell className="issue-name-cell">
-                      <Link to="/issues/$issueId" params={{ issueId: issue.id }} search={search} className="row-title">{issue.title}</Link>
-                      <div className="row-secondary"><code>{issue.id}</code><span aria-hidden="true">·</span><code>{issue.module}</code></div>
+                      <Link to="/issues/$issueId" params={{ issueId: issue.id }} search={search} className="row-title">{issueTitle(issue)}</Link>
+                      <div className="row-secondary"><code>{issue.id}</code>
+                        {issueModule(issue) && <><span aria-hidden="true">·</span><code>{issueModule(issue)}</code></>}</div>
                     </TableCell>
                     <TableCell><FaultBadge kind={issue.kind} /></TableCell>
                     <TableCell className="column-version"><span className="mono version-chip">{issue.versions[0]}</span>
@@ -159,18 +170,21 @@ export function IssuesPage() {
               </TableBody>
             </Table>
             <div className="table-footer">
-              <span>第 {data.page} / {data.maxPage} 页</span>
+              <span>{data.rows.length} 个问题 · 共 {data.groupCount} 个</span>
               <div className="pagination" aria-label="分页">
-                <Button variant="outline" size="icon-sm" aria-label="上一页" disabled={data.page <= 1 || query.isPlaceholderData}
-                  onClick={() => adjust({ page: data.page - 1 })}><ChevronLeft aria-hidden="true" /></Button>
-                <Button variant="outline" size="icon-sm" aria-label="下一页" disabled={data.page >= data.maxPage || query.isPlaceholderData}
-                  onClick={() => adjust({ page: data.page + 1 })}><ChevronRight aria-hidden="true" /></Button>
+                <Button variant="outline" size="icon-sm" aria-label="上一页" disabled={!data.previousCursor || query.isPlaceholderData}
+                  onClick={() => adjust({ before: data.previousCursor ?? undefined })}><ChevronLeft aria-hidden="true" /></Button>
+                <Button variant="outline" size="icon-sm" aria-label="下一页" disabled={!data.nextCursor || query.isPlaceholderData}
+                  onClick={() => adjust({ after: data.nextCursor ?? undefined })}><ChevronRight aria-hidden="true" /></Button>
               </div>
             </div>
           </>
         )}
-        {data?.rows.length === 0 && <EmptyState title="没有匹配的问题" description="试试调整时间范围或清除筛选。"
-          action={hasFilters ? <Button variant="outline" onClick={clearFilters}>清除筛选</Button> : undefined} />}
+        {data?.rows.length === 0 && <EmptyState
+          title={hasCursor || hasFilters ? "没有匹配的问题" : "这段时间没有收到故障"}
+          description={hasCursor ? "返回第一页查看当前的问题。" : "试试调整时间范围或筛选。"}
+          action={hasCursor ? <Button variant="outline" onClick={() => adjust({})}>返回第一页</Button>
+            : hasFilters ? <Button variant="outline" onClick={clearFilters}>清除筛选</Button> : undefined} />}
         {!data && !query.isError && <div className="table-skeleton" aria-label="加载问题列表">
           {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} />)}
         </div>}

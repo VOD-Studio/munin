@@ -74,11 +74,13 @@
 
 ## 前后端工程
 
-SPA 位于 `web/`，使用 React、TypeScript 与 Vite，前端独立构建。TanStack Router 解析地址和列表筛选，TanStack Query 管理读请求和缓存。预览使用模拟报告，生产阶段将查询函数接到 Axum 内部管理接口，保持页面组件与 API 请求分离。
+SPA 位于 `web/`，使用 React、TypeScript 与 Vite，前端独立构建。TanStack Router 解析地址和列表筛选，TanStack Query 管理读请求和缓存。列表、趋势和详情通过 Axum 管理接口读取 PostgreSQL 中的故障。列表的项目选择器可切换正式项目和调试项目，详情链接保留项目和筛选条件。
 
-生产构建以 `https://munin.rua.plus/admin/` 为基路径，反向代理负责 SPA 深链接回退与访问认证。管理查询接入后，同一域名下的 `/api/admin/v1/` 由 Axum 的内部入口响应，并与管理 UI 共享身份验证。生产列表和时间线均按服务端返回的游标分页。
+生产构建以 `https://munin.rua.plus/admin/` 为基路径，反向代理负责 SPA 深链接回退与访问认证。同一域名下的 `/api/admin/v1/` 由 Axum 的内部入口响应，并与管理 UI 共享身份验证。生产列表和时间线均按服务端返回的游标分页。
 
-## 本地预览
+## 本地联调
+
+按[本地运行](../README.md#本地运行)启动 PostgreSQL 并迁移。启动 Axum 时指定 `MUNIN_PUBLIC_BIND=127.0.0.1:8082`，给 Vite 留出 8080，内部监听使用默认的 `127.0.0.1:8081`。
 
 ```sh
 cd web
@@ -86,8 +88,6 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-打开本地预览 `http://127.0.0.1:8080/`。通过列表搜索 `ARK-1042`，进入问题和单次故障，切换 Go 与 HiAppEvent 证据，查看采集堆栈并返回列表。主题按钮可对照浅色与深色体验，侧栏的「组件规范」可独立查看样例。
+打开 `http://127.0.0.1:8080/`。将[样本报告](../README.md#试发一份崩溃报告)发送到 Axum 的 8082 端口，再刷新列表查看故障和采集堆栈。空库显示空状态。需要调试项目时，在本地库登记 `arkclash-test`，然后在列表切换项目。侧栏的「组件规范」仍可独立查看组件样例。
 
 登录页可直接打开 `http://127.0.0.1:8080/login`，也可通过「组件规范」中的「登录页预览」进入。
-
-同机还要启动 Axum 时，将后端的 `MUNIN_PUBLIC_BIND` 设为另一端口，例如 `127.0.0.1:8082`。

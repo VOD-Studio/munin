@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { kindLabels, type Evidence, type FaultKind } from "./demo-data"
+import { kindLabels, type Evidence, type FaultKind, type IssueSearch } from "./admin-data"
 
 export function FaultBadge({ kind }: { kind: FaultKind }) {
   return <Badge variant="outline" className="fault-badge" data-kind={kind}>
@@ -16,7 +16,7 @@ export function FaultBadge({ kind }: { kind: FaultKind }) {
 export function SymbolStatus({ ready }: { ready: boolean }) {
   return <span className="symbol-status" data-ready={ready}>
     {ready ? <Check size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}
-    {ready ? "已符号化" : "待符号化"}
+    {ready ? "已符号化" : "未符号化"}
   </span>
 }
 
@@ -59,10 +59,10 @@ export function PendingPage() {
   </div>
 }
 
-export function MissingPage() {
+export function MissingPage({ search }: { search?: IssueSearch }) {
   return <div className="page panel">
     <EmptyState title="找不到这条记录" description="返回问题列表，查看可用的故障记录。"
-      action={<Button asChild variant="outline"><Link to="/issues"><ArrowLeft aria-hidden="true" />返回列表</Link></Button>}
+      action={<Button asChild variant="outline"><Link to="/issues" search={search}><ArrowLeft aria-hidden="true" />返回列表</Link></Button>}
     />
   </div>
 }
@@ -86,7 +86,7 @@ export function StackViewer({ evidence, ready }: { evidence: Evidence; ready: bo
         </ol>
       </TabsContent>
       <TabsContent value="collected">
-        <pre className="collected-stack">{evidence.frame.join("\n")}</pre>
+        <pre className="collected-stack">{evidence.frame.length ? evidence.frame.join("\n") : "未采集到堆栈帧。"}</pre>
       </TabsContent>
     </Tabs>
   )

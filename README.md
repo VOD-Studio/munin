@@ -2,7 +2,7 @@
 
 ArkClash 崩溃诊断服务。开发环境使用 Rust 和 PostgreSQL 19，实施计划见 [docs/implementation-plan.md](docs/implementation-plan.md)。
 
-后台 SPA 的界面预览和组件规范见 [后台界面与组件规范](docs/admin-ui-design.md)。
+后台 SPA 的本地联调和组件规范见 [后台界面与组件规范](docs/admin-ui-design.md)。
 
 ## 本地运行
 
