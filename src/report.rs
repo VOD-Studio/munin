@@ -164,7 +164,7 @@ impl Report {
                 .build
                 .release_id
                 .as_ref()
-                .is_some_and(|id| !identifier(id, 96, b"._-"))
+                .is_some_and(|id| !valid_release_id(id))
             || !(1..=255).contains(&self.build.os_api)
         {
             return Err("invalid_build");
@@ -281,6 +281,10 @@ fn is_library(module: &str) -> bool {
                     .split('.')
                     .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
         })
+}
+
+pub fn valid_release_id(value: &str) -> bool {
+    identifier(value, 96, b"._-")
 }
 
 fn identifier(value: &str, max: usize, punctuation: &[u8]) -> bool {

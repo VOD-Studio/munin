@@ -69,3 +69,14 @@ for attempt in 1 2; do
     -H 'Content-Type: application/json' --data "$report"
 done
 ```
+
+## 登记调试符号
+
+由发版流程或管理员把符号文件放入 `MUNIN_SYMBOL_DIR`，文件名使用其小写 SHA-256 摘要。登记命令与服务使用同一数据库。Native 调试文件使用 GNU ELF Build ID 作为构建键，ArkTS 使用构建时分配的 `release_id`。同一个项目、符号类型、ABI 和构建键只能登记同一份文件。
+
+```sh
+munin symbols register arkclash native arm64-v8a "$elf_build_id" "$debug_sha256"
+munin symbols register arkclash arkts arm64-v8a "$release_id" "$source_maps_sha256"
+```
+
+Native 调试文件必须包含对应分发库的 DWARF 行号信息。ArkTS 使用该次 HAP 构建输出的 [DevEco sourceMaps.map](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-exception-stack-parsing-principle/)。

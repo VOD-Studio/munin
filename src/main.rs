@@ -3,6 +3,7 @@ mod api;
 mod config;
 mod db;
 mod report;
+mod symbols;
 
 use std::{env, time::Duration};
 
@@ -21,16 +22,20 @@ async fn main() -> Result<()> {
         .with(tracing_subscriber::fmt::layer().with_target(false))
         .init();
 
-    let mut args = env::args_os().skip(1);
-    let command = args.next();
-    if args.next().is_some() {
-        bail!("usage: munin [serve|migrate]");
-    }
-    match command.as_deref().and_then(|arg| arg.to_str()) {
-        Some("migrate") => db::migrate(config::database_options()?).await,
-        Some("serve") => serve().await,
-        None if command.is_none() => serve().await,
-        _ => bail!("usage: munin [serve|migrate]"),
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let args: Vec<_> = args
+        .iter()
+        .map(|arg| arg.to_str().context("command arguments must be UTF-8"))
+        .collect::<Result<_>>()?;
+    match args.as_slice() {
+        ["migrate"] => db::migrate(config::database_options()?).await,
+        [] | ["serve"] => serve().await,
+        ["symbols", "register", project, kind, abi, key, sha256] => {
+            symbols::register(project, kind, abi, key, sha256).await
+        }
+        _ => {
+            bail!("usage: munin [serve|migrate|symbols register PROJECT KIND ABI BUILD_KEY SHA256]")
+        }
     }
 }
 

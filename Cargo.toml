@@ -7,6 +7,8 @@ rust-version = "1.100.1"
 [dependencies]
 anyhow = "1"
 axum = "0.8.9"
+hex = "0.4.3"
+object = { version = "0.40", default-features = false, features = ["read_core", "elf", "std"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
