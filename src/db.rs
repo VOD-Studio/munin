@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod reports;
 
 use std::time::Duration;

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.client import HTTPConnection
 from subprocess import CalledProcessError, run
+from urllib.parse import urlencode
 from uuid import uuid4
 
 
@@ -39,6 +40,84 @@ def http(port, path, body=None):
         return reply.status, reply.read()
     finally:
         conn.close()
+
+
+def verify_admin(public, internal, sql):
+    admin = "/api/admin/v1/projects/arkclash-test/issues"
+    projects = "/api/admin/v1/projects"
+    ingest = "/v1/projects/arkclash-test/reports"
+    assert http(public, admin)[0] == 404
+    assert http(internal, admin)[0] == 404
+    sql("INSERT INTO projects (slug) VALUES ('arkclash-test')")
+    def admin_get(path):
+        status, body = http(internal, path)
+        assert status == 200, (path, status, body)
+        return json.loads(body)
+
+    empty = admin_get(admin)
+    assert empty["total"] == empty["groupCount"] == 0
+    assert empty["rows"] == [] and len(empty["trend"]) == 7
+    assert http(internal, admin + "?range=100")[0] == 400
+    assert http(internal, admin + "?after=invalid")[0] == 400
+
+    occurred_at = datetime.now(timezone.utc).isoformat()
+    build = {"app_version": "0.7.1", "release_id": "test-hap", "abi": "x86_64", "os_api": 26}
+    linked = str(uuid4())
+
+    def post(kind, frames, **fields):
+        report = {"schema_version": 1, "event_id": str(uuid4()), "occurred_at": occurred_at,
+                  "kind": kind, "process": "vpn", "build": build, "frames": frames,
+                  "source": "go_runtime" if kind == "go_panic" else "hiappevent", **fields}
+        response = http(public, ingest, json.dumps(report).encode())
+        assert response[0] == 201, response
+
+    native = [{"type": "native", "module": "libtest.so", "relative_pc": "0x100"}]
+    go = [{"type": "go", "function": "main.run", "file": "main.go", "line": 42}]
+    post("native_crash", native, incident_id=linked, signal={"number": 6, "code": -6})
+    post("go_panic", go, incident_id=linked)
+    for _ in range(12):
+        post("go_panic", go)
+    for number in range(7):
+        post("native_crash", [{**native[0], "relative_pc": hex(number)}])
+
+    first = admin_get(admin)
+    assert first["total"] == 20 and first["groupCount"] == 8
+    assert sum(day["count"] for day in first["trend"]) == first["total"]
+    assert first["versions"] == ["0.7.1"]
+    assert len(first["rows"]) == 7 and first["previousCursor"] is None
+    second = admin_get(admin + "?" + urlencode({"after": first["nextCursor"]}))
+    assert len(second["rows"]) == 1 and second["nextCursor"] is None
+    assert second["rows"][0]["id"] not in {item["id"] for item in first["rows"]}
+    back = admin_get(admin + "?" + urlencode({"before": second["previousCursor"]}))
+    assert back["rows"] == first["rows"]
+    filtered = admin_get(admin + "?kind=go_panic&version=0.7.1&process=vpn&q=Main.Run&sort=recent")
+    assert filtered["total"] == 13 and filtered["groupCount"] == 1
+    assert admin_get(admin + "?q=%25")["total"] == 0
+    issue = filtered["rows"][0]
+    assert issue["frame"] == go[0]
+
+    issue_path = admin + "/" + issue["id"]
+    detail = admin_get(issue_path)
+    assert detail["issue"]["count"] == 13 and len(detail["timeline"]) == 12
+    rest = admin_get(issue_path + "?" + urlencode({"after": detail["nextCursor"]}))
+    assert len(rest["timeline"]) == 1 and rest["nextCursor"] is None
+    entries = detail["timeline"] + rest["timeline"]
+    assert len({entry["id"] for entry in entries}) == 13
+
+    linked_id = sql(f"SELECT id FROM incidents WHERE association_key = '{linked}'")
+    incident_path = issue_path + "/incidents/" + linked_id
+    incident = admin_get(incident_path)
+    assert incident["incident"]["abi"] == "x86_64" and incident["reportCount"] == 2
+    assert [item["kind"] for item in incident["evidence"]] == ["go_panic", "native_crash"]
+    expected_frames = [go, [{**native[0], "elf_build_id": None}]]
+    actual_frames = [item["frames"] for item in incident["evidence"]]
+    assert actual_frames == expected_frames, actual_frames
+    assert http(internal, incident_path.replace("/arkclash-test/", "/arkclash/"))[0] == 404
+    assert admin_get(projects + "/arkclash/issues")["total"] == 1
+    sql(f"UPDATE incidents SET expires_at = now() WHERE id = '{linked_id}'")
+    assert http(internal, incident_path)[0] == 404
+    assert admin_get(issue_path)["issue"]["count"] == 12
+    print("Admin queries use project-scoped incident counts, stable cursors, and stored evidence", flush=True)
 
 
 def smoke(image):
@@ -103,6 +182,7 @@ def smoke(image):
         assert sorted(statuses) == [200] * 7 + [201], statuses
         assert sql(f"SELECT count(*) FROM reports WHERE event_id = '{event_id}'") == "1"
         print("Concurrent retry persisted one report", flush=True)
+        verify_admin(public, internal, sql)
         docker("stop", app, capture=True)
         assert docker("inspect", "--format", "{{.State.ExitCode}}", app, capture=True).strip() == "0"
     except Exception:

@@ -51,7 +51,7 @@ pub(super) async fn ingest(
     Path(project): Path<String>,
     request: Request,
 ) -> Response {
-    if !valid_project(&project) {
+    if !super::valid_project(&project) {
         return reject(StatusCode::NOT_FOUND, "unknown_project");
     }
     if !is_json(&request) {
@@ -100,15 +100,6 @@ fn decode_report(body: &[u8]) -> Result<Report, (StatusCode, &'static str)> {
         }
         Err(_) => Err((StatusCode::BAD_REQUEST, "invalid_json")),
     }
-}
-
-fn valid_project(project: &str) -> bool {
-    let bytes = project.as_bytes();
-    bytes.len() <= 48
-        && bytes.first().is_some_and(u8::is_ascii_lowercase)
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 
 fn is_json(request: &Request) -> bool {

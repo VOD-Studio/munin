@@ -1,3 +1,4 @@
+mod admin;
 mod reports;
 
 use std::time::Duration;
@@ -26,7 +27,12 @@ pub fn public(pool: PgPool) -> Router {
 }
 
 pub fn internal(pool: PgPool) -> Router {
-    http_layers(Router::new().route("/readyz", get(readyz)).with_state(pool))
+    http_layers(
+        Router::new()
+            .route("/readyz", get(readyz))
+            .with_state(pool.clone())
+            .nest("/api/admin/v1", admin::router(pool)),
+    )
 }
 
 fn http_layers(router: Router) -> Router {
@@ -63,4 +69,13 @@ async fn readyz(State(pool): State<PgPool>) -> StatusCode {
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     }
+}
+
+fn valid_project(project: &str) -> bool {
+    let bytes = project.as_bytes();
+    bytes.len() <= 48
+        && bytes.first().is_some_and(u8::is_ascii_lowercase)
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
