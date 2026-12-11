@@ -49,6 +49,7 @@ type Issue = {
   kind: FaultKind
   process: Process
   frame: Frame | null
+  resolvedFrame?: ResolvedFrame | null
 }
 
 type IssueSummary = Issue & {
@@ -168,11 +169,13 @@ async function request<T>(project: Project, path: string, params: URLSearchParam
 }
 
 export function issueTitle(issue: Issue) {
+  if (issue.resolvedFrame) return issue.resolvedFrame.name ?? formatResolvedFrame(issue.resolvedFrame)
   if (issue.frame === null) return kindLabels[issue.kind]
   return issue.frame.type === "go" ? issue.frame.function : formatFrame(issue.frame)
 }
 
 export function issueModule(issue: Issue) {
+  if (issue.resolvedFrame) return issue.resolvedFrame.file
   if (issue.frame === null) return null
   return issue.frame.type === "go" ? issue.frame.file : issue.frame.module
 }
@@ -189,16 +192,20 @@ export function formatFrame(frame: Frame) {
   }
 }
 
+export function formatResolvedFrame({ file, line, column }: ResolvedFrame) {
+  return `${file}:${line}${column === null ? "" : `:${column}`}`
+}
+
 export function collectedEvidence(report: ReportEvidence): Evidence {
   return {
     frame: report.frames.map((frame) =>
       frame.type === "native" && frame.elf_build_id
         ? `${formatFrame(frame)}  [Build ID ${frame.elf_build_id}]`
         : formatFrame(frame)),
-    stack: (report.symbolizedFrames ?? []).map(({ index, name, file, line, column }) => ({
-      index,
-      name: name ?? file.split("/").at(-1) ?? file,
-      location: `${file}:${line}${column === null ? "" : `:${column}`}`,
+    stack: (report.symbolizedFrames ?? []).map((frame) => ({
+      index: frame.index,
+      name: frame.name ?? frame.file.split("/").at(-1) ?? frame.file,
+      location: formatResolvedFrame(frame),
     })),
   }
 }

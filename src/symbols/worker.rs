@@ -7,6 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
+use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection, PgPool, types::Json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
@@ -15,7 +16,10 @@ use super::{
     Kind,
     resolve::{Resolution, ResolvedFrame, Target, WIRE_LIMIT},
 };
-use crate::report::{Build, Frame};
+use crate::{
+    db::reports::ensure_issue,
+    report::{Build, Frame},
+};
 
 const IDLE: Duration = Duration::from_secs(2);
 const TOOL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -24,6 +28,9 @@ const TOOL_TIMEOUT: Duration = Duration::from_secs(15);
 struct Job {
     project_id: i64,
     event_id: Uuid,
+    incident_id: Uuid,
+    kind: String,
+    process: String,
     token: Uuid,
     build: Json<Build>,
     frames: Json<Vec<Frame>>,
@@ -62,7 +69,8 @@ async fn process_one(pool: &PgPool, root: &Path) -> Result<bool> {
          )
          UPDATE reports r SET symbol_token = $1, symbol_lease_until = now() + interval '45 seconds'
          FROM next WHERE (r.project_id, r.event_id) = (next.project_id, next.event_id)
-         RETURNING r.project_id, r.event_id, r.symbol_token AS token, r.build, r.frames, r.symbolized_frames",
+         RETURNING r.project_id, r.event_id, r.incident_id, r.kind, r.process,
+                   r.symbol_token AS token, r.build, r.frames, r.symbolized_frames",
     )
     .bind(token)
     .fetch_optional(pool)
@@ -206,14 +214,34 @@ async fn finish(
     retry: bool,
     status: &str,
 ) -> Result<()> {
-    sqlx::query(
+    let fingerprint = frames
+        .as_deref()
+        .map(|frames| symbol_fingerprint(job, frames))
+        .transpose()?
+        .flatten();
+    let mut tx = pool.begin().await?;
+    let representative = if fingerprint.is_some() {
+        sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT representative_event_id FROM incidents
+             WHERE project_id = $1 AND id = $2 AND expires_at > now()
+             FOR UPDATE",
+        )
+        .bind(job.project_id)
+        .bind(job.incident_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten()
+    } else {
+        None
+    };
+    let updated = sqlx::query(
         "UPDATE reports
          SET symbol_status = CASE WHEN $4::jsonb IS NULL AND symbol_status IN ('resolved', 'partial')
                                   THEN symbol_status ELSE $6 END,
              symbolized_frames = COALESCE($4, symbolized_frames),
              symbol_next_at = CASE WHEN $5 THEN now() + interval '1 minute' ELSE NULL END,
              symbol_lease_until = NULL, symbol_token = NULL
-         WHERE project_id = $1 AND event_id = $2 AND symbol_token = $3 AND symbol_lease_until > now()",
+         WHERE project_id = $1 AND event_id = $2 AND symbol_token = $3 AND symbol_lease_until > clock_timestamp()",
     )
     .bind(job.project_id)
     .bind(job.event_id)
@@ -221,9 +249,42 @@ async fn finish(
     .bind(frames.map(Json))
     .bind(retry)
     .bind(status)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    if updated.rows_affected() == 1
+        && representative == Some(job.event_id)
+        && let Some(fingerprint) = fingerprint
+    {
+        let issue = ensure_issue(&mut tx, job.project_id, 2, &fingerprint, &job.kind).await?;
+        sqlx::query("UPDATE incidents SET issue_id = $3 WHERE project_id = $1 AND id = $2")
+            .bind(job.project_id)
+            .bind(job.incident_id)
+            .bind(issue)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     Ok(())
+}
+
+fn symbol_fingerprint(job: &Job, frames: &[ResolvedFrame]) -> Result<Option<[u8; 32]>> {
+    let wanted = job.frames.len().min(3);
+    if wanted == 0 || frames.len() < wanted {
+        return Ok(None);
+    }
+    let mut identities = Vec::with_capacity(wanted);
+    for (index, (collected, resolved)) in job.frames.iter().zip(frames).take(wanted).enumerate() {
+        let Some(name) = resolved.name.as_deref().filter(|_| resolved.index == index) else {
+            return Ok(None);
+        };
+        match collected {
+            Frame::Native { module, .. } => identities.push(("native", module.as_str(), name)),
+            Frame::Arkts { .. } => identities.push(("arkts", resolved.file.as_str(), name)),
+            Frame::Go { .. } => return Ok(None),
+        }
+    }
+    let bytes = serde_json::to_vec(&(&job.kind, &job.process, identities))?;
+    Ok(Some(Sha256::digest(bytes).into()))
 }
 
 pub(super) async fn reschedule(

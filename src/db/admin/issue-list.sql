@@ -7,7 +7,7 @@ WITH project AS (
                            today, interval '1 day') AS day FROM time_window
 ), recent AS MATERIALIZED (
     SELECT i.id AS incident_id, i.issue_id, i.app_version, i.occurred_at, s.kind,
-           r.process, r.frames -> 0 AS frame,
+           r.process, r.frames -> 0 AS frame, r.symbolized_frames -> 0 AS resolved_frame,
            date_bin('1 day', i.occurred_at, w.today) AS day
     FROM project p
     JOIN incidents i ON i.project_id = p.id
@@ -24,7 +24,8 @@ WITH project AS (
       AND ($5::text IS NULL OR app_version = $5)
       AND ($6::text IS NULL OR strpos(lower(concat_ws(' ', 'ARK-' || issue_id,
           frame ->> 'module', frame ->> 'function', frame ->> 'relative_pc',
-          frame ->> 'file', kind, app_version)), lower($6)) > 0)
+          frame ->> 'file', resolved_frame ->> 'name', resolved_frame ->> 'file',
+          kind, app_version)), lower($6)) > 0)
 ), grouped AS MATERIALIZED (
     SELECT issue_id, count(*) AS count, min(occurred_at) AS first_seen,
            max(occurred_at) AS last_seen, extract(epoch FROM max(occurred_at)) * 1000000 AS last_us,
@@ -44,10 +45,11 @@ WITH project AS (
              (CASE WHEN $11 THEN 1 ELSE -1 END) * issue_id
     LIMIT 7
 ), page_rows AS (
-    SELECT g.*, r.kind, r.process, r.frame, concat_ws('.', primary_key, secondary_key, g.issue_id) AS cursor
+    SELECT g.*, r.kind, r.process, r.frame, r.resolved_frame,
+           concat_ws('.', primary_key, secondary_key, g.issue_id) AS cursor
     FROM page g
     CROSS JOIN LATERAL (
-        SELECT kind, process, frame FROM matching m WHERE m.issue_id = g.issue_id
+        SELECT kind, process, frame, resolved_frame FROM matching m WHERE m.issue_id = g.issue_id
         ORDER BY occurred_at DESC, incident_id DESC LIMIT 1
     ) r
 ), first_row AS (
@@ -65,6 +67,7 @@ SELECT jsonb_build_object(
                     LEFT JOIN matching m USING (day) GROUP BY d.day) daily),
     'rows', COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id', 'ARK-' || issue_id, 'kind', kind, 'process', process, 'frame', frame,
+        'resolvedFrame', resolved_frame,
         'count', count, 'firstSeen', extract(epoch FROM first_seen) * 1000,
         'lastSeen', extract(epoch FROM last_seen) * 1000, 'versions', versions
     ) ORDER BY primary_key DESC, secondary_key DESC, issue_id DESC) FROM page_rows), '[]'::jsonb),

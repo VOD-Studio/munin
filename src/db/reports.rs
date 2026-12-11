@@ -197,26 +197,45 @@ async fn report_issue(
     report: &Report,
 ) -> Result<i64> {
     let fingerprint = report.fingerprint()?;
+    Ok(ensure_issue(
+        connection,
+        project_id,
+        1,
+        &fingerprint,
+        report.kind.as_str(),
+    )
+    .await?)
+}
+
+pub async fn ensure_issue(
+    connection: &mut PgConnection,
+    project_id: i64,
+    version: i16,
+    fingerprint: &[u8; 32],
+    kind: &str,
+) -> sqlx::Result<i64> {
     let inserted: Option<i64> = sqlx::query_scalar(
         "INSERT INTO issues (project_id, fingerprint_version, fingerprint, kind)
-         VALUES ($1, 1, $2, $3)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (project_id, fingerprint_version, fingerprint) DO NOTHING
          RETURNING id",
     )
     .bind(project_id)
+    .bind(version)
     .bind(fingerprint.as_slice())
-    .bind(report.kind.as_str())
+    .bind(kind)
     .fetch_optional(&mut *connection)
     .await?;
     if let Some(id) = inserted {
         return Ok(id);
     }
 
-    Ok(sqlx::query_scalar(
-        "SELECT id FROM issues WHERE project_id = $1 AND fingerprint_version = 1 AND fingerprint = $2",
+    sqlx::query_scalar(
+        "SELECT id FROM issues WHERE project_id = $1 AND fingerprint_version = $2 AND fingerprint = $3",
     )
     .bind(project_id)
+    .bind(version)
     .bind(fingerprint.as_slice())
     .fetch_one(connection)
-    .await?)
+    .await
 }

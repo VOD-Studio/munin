@@ -117,7 +117,8 @@ async fn incident(
     Path((project, issue, incident)): Path<(String, String, Uuid)>,
 ) -> Result<Json<Value>> {
     check_project(&project)?;
-    found(admin::incident(&pool, &project, issue_id(&issue)?, incident).await)
+    issue_id(&issue)?;
+    found(admin::incident(&pool, &project, incident).await)
 }
 
 fn check_project(project: &str) -> Result<()> {

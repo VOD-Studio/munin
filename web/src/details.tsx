@@ -8,7 +8,7 @@ import {
   FaultBadge, LoadError, MissingPage, PageHeader, PendingPage, StackViewer, SymbolStatus,
 } from "./diagnostic-components"
 import {
-  collectedEvidence, formatFrame, formatTime, incidentQuery, issueModule, issueQuery, issueTitle,
+  collectedEvidence, formatFrame, formatResolvedFrame, formatTime, incidentQuery, issueModule, issueQuery, issueTitle,
   processLabels, sourceLabels, type Evidence,
 } from "./admin-data"
 
@@ -89,7 +89,8 @@ export function IssuePage() {
               <p><SymbolStatus status={first.symbolStatus} /></p>
             </div>
             <div className="representative-frame">
-              <Terminal size={15} aria-hidden="true" /> <code>{issue.frame === null ? "未采集到堆栈帧" : formatFrame(issue.frame)}</code>
+              <Terminal size={15} aria-hidden="true" /> <code>{issue.resolvedFrame ? formatResolvedFrame(issue.resolvedFrame)
+                : issue.frame === null ? "未采集到堆栈帧" : formatFrame(issue.frame)}</code>
             </div>
             <div className="card-action">
               <Button asChild variant="ghost" size="sm">
@@ -120,7 +121,7 @@ export function IncidentPage() {
   return (
     <div className="page">
       <Button variant="ghost" size="sm" asChild className="back-link">
-        <Link to="/issues/$issueId" params={{ issueId }} search={search}><ArrowLeft aria-hidden="true" />返回问题详情</Link>
+        <Link to="/issues/$issueId" params={{ issueId: issue.id }} search={search}><ArrowLeft aria-hidden="true" />返回问题详情</Link>
       </Button>
       <PageHeader title="单次故障" description={issueTitle(issue)}
         meta={<><FaultBadge kind={current.kind} /><code>{incident.id}</code></>}

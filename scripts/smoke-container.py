@@ -137,6 +137,11 @@ def verify_symbolication(public, internal, sql, app, directory):
     assert http(public, endpoint, body)[0] == 201
     status_sql = f"SELECT symbol_status FROM reports WHERE event_id = '{event}'"
     wait_until("Reports wait for matching ArkTS symbols", lambda: sql(status_sql) == "missing")
+    def membership(event_id):
+        return sql(f"""SELECT i.issue_id, i.id FROM incidents i JOIN reports r
+                       ON (r.project_id, r.incident_id) = (i.project_id, i.id)
+                       WHERE r.event_id = '{event_id}'""").split("|")
+    original_issue, original_incident = membership(event)
     data = json.dumps({module: {
         "version": 3, "sources": ["entry/src/main/ets/pages/Index.ets"], "names": ["onStart"], "mappings": "AAqBGA",
     }}).encode()
@@ -149,17 +154,48 @@ def verify_symbolication(public, internal, sql, app, directory):
     assert sql(status_sql) == "missing"
     docker(*register, "arkclash-symbol-smoke", digest)
     wait_until("Late symbol registration resolves the stored report", lambda: sql(status_sql) == "resolved")
-    issue, incident = sql(f"""SELECT i.issue_id, i.id FROM incidents i JOIN reports r
-                              ON (r.project_id, r.incident_id) = (i.project_id, i.id)
-                              WHERE r.event_id = '{event}'""").split("|")
-    status, detail = http(internal, f"/api/admin/v1/projects/arkclash-test/issues/ARK-{issue}/incidents/{incident}")
+    issue, incident = membership(event)
+    assert incident == original_incident and issue != original_issue
+    projects = "/api/admin/v1/projects/arkclash-test/issues"
+    status, detail = http(internal, f"{projects}/ARK-{original_issue}/incidents/{incident}")
     assert status == 200, (status, detail)
-    evidence = json.loads(detail)["evidence"][0]
+    detail = json.loads(detail)
+    assert detail["issue"]["id"] == f"ARK-{issue}"
+    evidence = detail["evidence"][0]
     assert evidence["frames"] == frames and evidence["symbolStatus"] == "resolved"
     assert evidence["symbolizedFrames"] == [{
         "index": 0, "name": "onStart", "file": "entry/src/main/ets/pages/Index.ets", "line": 22, "column": 4,
     }], evidence
     assert http(public, endpoint, body)[0] == 200
+
+    def other_build(release, name, mappings):
+        payload = json.loads(body)
+        event_id = str(uuid4())
+        payload["event_id"] = event_id
+        payload["build"]["app_version"] = "0.7.2"
+        payload["build"]["release_id"] = release
+        mapping = json.dumps({module: {
+            "version": 3, "sources": ["entry/src/main/ets/pages/Index.ets"],
+            "names": [name] if name else [], "mappings": mappings,
+        }}).encode()
+        map_digest = hashlib.sha256(mapping).hexdigest()
+        symbol = directory / map_digest
+        symbol.write_bytes(mapping)
+        symbol.chmod(0o644)
+        docker(*register, release, map_digest)
+        assert http(public, endpoint, json.dumps(payload).encode())[0] == 201
+        wait_until(f"ArkTS resolves {release}", lambda: sql(
+            f"SELECT symbol_status FROM reports WHERE event_id = '{event_id}'") == "resolved")
+        return membership(event_id)[0]
+
+    assert other_build("same-function", "onStart", "AAgCGA") == issue
+    assert other_build("different-function", "onStop", "AAgCGA") != issue
+    assert other_build("unnamed-function", None, "AAgCG") != issue
+    status, issues = http(internal, projects + "?q=onStart")
+    assert status == 200, (status, issues)
+    groups = json.loads(issues)["rows"]
+    assert len(groups) == 1 and groups[0]["id"] == f"ARK-{issue}" and groups[0]["count"] == 2
+    print("Stable symbols regroup across builds and preserve incident links", flush=True)
 
 
 def smoke(image):

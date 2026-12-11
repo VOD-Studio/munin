@@ -11,7 +11,8 @@ WITH issue AS (
     SELECT count(*) AS count, min(occurred_at) AS first_seen, max(occurred_at) AS last_seen,
            (array_agg(DISTINCT app_version ORDER BY app_version DESC))[1:20] AS versions FROM active
 ), representative AS (
-    SELECT i.id, r.process, r.frames -> 0 AS frame, r.symbol_status
+    SELECT i.id, r.process, r.frames -> 0 AS frame, r.symbol_status,
+           r.symbolized_frames -> 0 AS resolved_frame
     FROM active i JOIN reports r ON (r.project_id, r.event_id) = (i.project_id, i.representative_event_id)
     ORDER BY i.occurred_at DESC, i.id DESC LIMIT 1
 ), page AS (
@@ -25,7 +26,8 @@ WITH issue AS (
 )
 SELECT jsonb_build_object(
     'issue', jsonb_build_object('id', 'ARK-' || s.id, 'kind', s.kind, 'process', r.process,
-        'frame', r.frame, 'count', g.count, 'firstSeen', extract(epoch FROM g.first_seen) * 1000,
+        'frame', r.frame, 'resolvedFrame', r.resolved_frame, 'count', g.count,
+        'firstSeen', extract(epoch FROM g.first_seen) * 1000,
         'lastSeen', extract(epoch FROM g.last_seen) * 1000, 'versions', g.versions),
     'representativeId', r.id, 'symbolStatus', r.symbol_status,
     'timeline', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'version', app_version,

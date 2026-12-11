@@ -59,13 +59,11 @@ pub async fn issue(
 pub async fn incident(
     pool: &PgPool,
     project: &str,
-    issue_id: i64,
     incident_id: Uuid,
 ) -> sqlx::Result<Option<Value>> {
     let mut tx = begin_read(pool).await?;
     let result = query_scalar(include_str!("admin/incident.sql"))
         .bind(project)
-        .bind(issue_id)
         .bind(incident_id)
         .fetch_optional(&mut *tx)
         .await?;
