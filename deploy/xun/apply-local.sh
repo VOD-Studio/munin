@@ -94,6 +94,50 @@ wait_ready() {
     return 1
 }
 
+https=(--noproxy '*' --resolve munin.rua.plus:443:127.0.0.1 --max-time 5 -sS -o /dev/null)
+
+expect_http() {
+    local expected=$1 path=$2 status
+    shift 2
+    status=$(curl "${https[@]}" "$@" -w '%{http_code}' "https://munin.rua.plus$path") || return
+    if [[ $status != "$expected" ]]; then
+        printf 'HTTPS %s: expected %s, got %s\n' "$path" "$expected" "$status" >&2
+        return 1
+    fi
+}
+
+check_https() {
+    local content_type
+    expect_http 200 /livez &&
+        expect_http 401 /admin/ &&
+        expect_http 401 "$admin_api" || return
+    if [[ -s admin.netrc ]]; then
+        expect_http 200 /admin/issues --netrc-file admin.netrc &&
+            expect_http 200 "$admin_asset" --netrc-file admin.netrc || return
+        content_type=$(curl "${https[@]}" --fail --netrc-file admin.netrc -w '%{content_type}' \
+            "https://munin.rua.plus$admin_api?range=1") || return
+        if [[ $content_type != application/json* ]]; then
+            printf 'HTTPS %s: expected JSON, got %s\n' "$admin_api" "$content_type" >&2
+            return 1
+        fi
+    fi
+}
+
+wait_https() {
+    local consecutive=0
+    for _ in {1..60}; do
+        if check_https > https-check.log 2>&1; then
+            consecutive=$((consecutive + 1))
+            [[ $consecutive != 2 ]] || return 0
+        else
+            consecutive=0
+        fi
+        sleep 2
+    done
+    cat https-check.log >&2
+    return 1
+}
+
 install -d -m 0755 "$override_dir" "$admin/assets"
 files=("$quadlet/munin.container" "$override" "$vhost" "$location" "$admin/index.html")
 mkdir previous
@@ -111,7 +155,6 @@ restore_on_error() {
         fi
     done
     systemctl daemon-reload || true
-    if podman exec nginx-proxy nginx -t; then podman exec nginx-proxy nginx -s reload || true; fi
     if $was_running && systemctl restart munin.service && wait_ready; then
         printf '部署失败，上一版已恢复就绪。\n' >&2
     else
@@ -134,26 +177,13 @@ systemctl restart munin.service
 wait_ready
 curl --noproxy '*' --unix-socket "$socket_dir/munin.sock" --max-time 5 -fsS -o /dev/null \
     "http://localhost$admin_api?range=1"
-podman exec nginx-proxy nginx -t
-podman exec nginx-proxy nginx -s reload
-
-https=(--noproxy '*' --resolve munin.rua.plus:443:127.0.0.1 --max-time 5 -sS -o /dev/null)
-for _ in {1..60}; do
-    if curl "${https[@]}" --fail https://munin.rua.plus/livez 2>/dev/null; then break; fi
-    sleep 2
-done
-curl "${https[@]}" --fail https://munin.rua.plus/livez
-status=$(curl "${https[@]}" -w '%{http_code}' https://munin.rua.plus/admin/)
-[[ $status == 401 ]]
-status=$(curl "${https[@]}" -w '%{http_code}' "https://munin.rua.plus$admin_api")
-[[ $status == 401 ]]
+# Recreating the container causes nginx-proxy to regenerate and reload its virtual hosts.
 if [[ -s $password_file ]]; then
     { printf 'machine munin.rua.plus login munin password '; cat "$password_file"; } > admin.netrc
-    curl "${https[@]}" --fail --netrc-file admin.netrc https://munin.rua.plus/admin/issues
-    curl "${https[@]}" --fail --netrc-file admin.netrc "https://munin.rua.plus$admin_asset"
-    content_type=$(curl "${https[@]}" --fail --netrc-file admin.netrc -w '%{content_type}' \
-        "https://munin.rua.plus$admin_api?range=1")
-    [[ $content_type == application/json* ]]
+fi
+wait_https
+podman exec nginx-proxy nginx -t
+if [[ -s admin.netrc ]]; then
     printf '后台凭据：xun:%s（用户 munin）\n' "$password_file"
 fi
 trap - ERR
